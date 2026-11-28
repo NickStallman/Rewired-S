@@ -187,6 +187,18 @@ class IsolarcloudComponent : public Component, protected MqttPublisher {
   /// Connect attempts that failed or timed out since boot.
   uint32_t connect_failures() const { return this->connect_failures_; }
   const CloudIdentity &identity() const { return this->identity_; }
+  /// The live-data state (cmdType 10421): the devices the cloud asked for and, per device, the
+  /// point ids it wants. "none" while the cloud has not asked yet.
+  std::string live_data_state() const;
+  /// Seconds the uplink has been down (0 = up).
+  uint32_t down_since_s() const {
+    return this->session_up_ || this->down_since_ms_ == 0 ? 0 : (millis() - this->down_since_ms_) / 1000;
+  }
+  /// Messages waiting in the publish queue and the ones dropped since boot.
+  size_t publish_queued() const { return this->queue_.size(); }
+  uint32_t publish_dropped() const { return this->queue_.dropped(); }
+  uint32_t publish_retries() const { return this->queue_.retries(); }
+  const std::string &last_publish() const { return this->last_publish_; }
 
   // ---- binding hooks (interfaces.h); the bind_* helpers below are what codegen calls ----
   void set_identity_source(IdentitySource *src);

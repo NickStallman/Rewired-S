@@ -1343,7 +1343,7 @@ static void test_second() {
   }
   CHECK_EQ(o.result, 4);
 
-  // rundata/second element: request order, unknown ids dropped, keyed by the sig's first point.
+  // rundata/second element: request order, unknown ids dropped, keyed by the requested point.
   FakeTelemetry t;
   t.devs = {dev(0, 1, 0x23)};
   t.add(0, sig_int(0x2001, 7, 2, 4));
@@ -1352,6 +1352,14 @@ static void test_second() {
   const std::string js = f.rundata_second(t.devs[0], &t, "20261024141010", {13003, 99999, 13264});
   CHECK_EQ(js, "[{\"devCode\":1,\"devType\":14,\"dataTime\":\"20261024141010\",\"data\":{\"13003\":\"5230\",\"13264\":\"7\"}}]");
   CHECK_EQ(f.rundata_second(t.devs[0], &t, "x", {99999}), "");
+  // A signal in two points of a table (0x2077 at 15 and 7775 of the string table): the answer
+  // carries the point that was asked for.
+  FakeTelemetry s;
+  s.devs = {dev(0, 1, 0x15)};
+  s.add(0, sig_int(0x2077, 2445, 2, 4));
+  BusinessFormatter fs;
+  CHECK_EQ(fs.rundata_second(s.devs[0], &s, "x", {7775}),
+           "[{\"devCode\":1,\"devType\":1,\"dataTime\":\"x\",\"data\":{\"7775\":\"244.5\"}}]");
 }
 
 static void test_setparam_protected() {

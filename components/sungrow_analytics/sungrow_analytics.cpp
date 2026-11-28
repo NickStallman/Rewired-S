@@ -38,6 +38,7 @@
 #ifdef SUNGROW_ANALYTICS_BIND_CONTROL
 #include "../sungrow_control/dsp_ranges.gen.h"
 #endif
+#include "../sungrow_datamodel/derived.h"
 
 namespace esphome {
 namespace sungrow_analytics {
@@ -784,6 +785,22 @@ void SungrowAnalytics::fill_bundle_device_(const Device &d, uint32_t now, Bundle
   out->crc_errors = st.crc_errors;
   out->exceptions = st.exceptions;
   out->loss_pct = st.loss_pct();
+  // The grid meter behind the inverter's meter port: the meter's own power (5601), the value the
+  // cloud payload carries for it (8018) and the import/export totals the inverter keeps from it
+  // (5615 / 5611).
+  if (d.table() != nullptr && d.table()->family == dm::Family::INVERTER) {
+    const uint8_t dev = d.config().index;
+    const std::string power = this->signal_text_(dev, dm::SIG_METER_ACTIVE_POWER);
+    const std::string cloud = this->signal_text_(dev, dm::SIG_CLOUD_METER_POWER);
+    const std::string imp = this->signal_text_(dev, dm::SIG_TOTAL_IMPORT_ENERGY);
+    const std::string exp = this->signal_text_(dev, dm::SIG_TOTAL_EXPORT_ENERGY);
+    if (!power.empty() || !imp.empty() || !exp.empty()) {
+      out->meter = "power " + (power.empty() ? std::string("not served") : power + " W") + ", cloud point 8018 " +
+                   (cloud.empty() ? "not sent" : "sent") + ", total import " +
+                   (imp.empty() ? std::string("not served") : imp + " (0.1 kWh)") + ", total export " +
+                   (exp.empty() ? std::string("not served") : exp + " (0.1 kWh)");
+    }
+  }
   const dm::RegisterTable *tab = d.table();
   for (const Device::Job &j : d.jobs()) {
     BundleJob bj;
@@ -871,6 +888,12 @@ std::string SungrowAnalytics::build_bundle() {
     f.cloud_connected = this->cloud_->is_connected();
     f.cloud_error = this->cloud_->has_error();
     f.cloud_failures = this->cloud_->connect_failures();
+    f.cloud_live = this->cloud_->live_data_state();
+    f.cloud_last_publish = this->cloud_->last_publish();
+    f.cloud_queued = static_cast<uint32_t>(this->cloud_->publish_queued());
+    f.cloud_dropped = this->cloud_->publish_dropped();
+    f.cloud_retries = this->cloud_->publish_retries();
+    f.cloud_down_s = this->cloud_->down_since_s();
   }
 #endif
 #ifdef SUNGROW_ANALYTICS_BIND_MQTT

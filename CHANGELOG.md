@@ -5,6 +5,17 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The diagnostics report names the grid meter's cloud state (the meter's own power, whether cloud
+  point 8018 goes out with it, the import and export totals), the live-data state the cloud asked
+  for (cmdType 10421: the devices and their point ids) and the uplink's publish queue (queued,
+  dropped, retried, down for).
+
+### Fixed
+- The live-data answer carries the point id the cloud asked for. A signal that sits in two points
+  of a table (0x2077 at 15 and 7775 of the string-inverter table) was answered under the first
+  one.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

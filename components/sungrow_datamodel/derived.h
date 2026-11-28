@@ -103,6 +103,10 @@ static constexpr uint16_t SIG_PHASE_C_CURRENT = 0x207C;
 static constexpr uint16_t SIG_OUTPUT_TYPE = 0x2003;            ///< 0 = single-phase
 static constexpr uint16_t SIG_METER_ACTIVE_POWER = 0x2182;     ///< private map 5601
 static constexpr uint16_t SIG_METER_ACTIVE_POWER_SG = 0x2540;  ///< SG public map 5083
+/// The meter's totals as the inverter keeps them (private map 5615 / 5611, u32 in 0.1 kWh):
+/// import (grid purchase) and export (feed-in).
+static constexpr uint16_t SIG_TOTAL_IMPORT_ENERGY = 0x2506;
+static constexpr uint16_t SIG_TOTAL_EXPORT_ENERGY = 0x2504;
 /// True when a kAbsentRules entry of (family, sigid) says this decoded value is "not served";
 /// `bits` is the decoded raw value of an `nreg`-register row.
 bool absent_by_rule(const SignalStore &store, Family family, uint8_t device, uint16_t sigid, uint64_t bits,

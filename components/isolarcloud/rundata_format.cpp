@@ -376,30 +376,28 @@ std::string BusinessFormatter::rundata_second(const TelemetryDevice &d, const Te
   const MqttTable *t = find_mqtt_table(d.table_type);
   if (t == nullptr || d.dev_type == 0)
     return "";
-  std::vector<uint16_t> sigs;
+  // The points the cloud asked for, with the table row that carries them: a signal can sit in more
+  // than one point of a table (0x2077 at 15 and 7775), and the answer must carry the value under
+  // the point id that was asked for.
+  std::vector<const MqttPoint *> pts;
   for (uint32_t id : point_ids) {
     for (uint16_t i = 0; i < t->count; i++) {
       if (t->points[i].point_id == static_cast<int32_t>(id)) {
-        sigs.push_back(t->points[i].sigid);
+        pts.push_back(&t->points[i]);
         break;
       }
     }
   }
-  if (sigs.empty())
+  if (pts.empty())
     return "";
   JsonDocument doc(large_json_allocator());
   JsonObject o = doc.to<JsonArray>().add<JsonObject>();
   add_header(o, d, src, data_time, "");
   JsonObject data = o["data"].to<JsonObject>();
   std::string v;
-  for (uint16_t sig : sigs) {
-    const MqttPoint *p = nullptr;
-    for (uint16_t i = 0; i < t->count && p == nullptr; i++) {
-      if (t->points[i].sigid == sig)
-        p = &t->points[i];
-    }
+  for (const MqttPoint *p : pts) {
     TelemetrySignal s;
-    if (p == nullptr || src == nullptr || !src->get_signal(d.index, sig, s))
+    if (p == nullptr || src == nullptr || !src->get_signal(d.index, p->sigid, s))
       continue;
     if (format_point_value(*p, s, v))
       data[std::to_string(p->point_id)] = v;

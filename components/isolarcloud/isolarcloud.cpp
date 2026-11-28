@@ -1164,6 +1164,24 @@ std::string IsolarcloudComponent::beat_signature_(const std::vector<TelemetryDev
   return sig;
 }
 
+// The live-data state the cloud asked for: the devices and, per device, the point ids it wants.
+// The answer to cmdType 10421 only carries the points a device's table knows, so this also says
+// which of the requested points the cloud expects from a table the device does not have.
+std::string IsolarcloudComponent::live_data_state() const {
+  std::string s;
+  for (const auto &n : this->second_.nodes()) {
+    if (!s.empty())
+      s += "; ";
+    s += "devCode " + std::to_string(n.dev_code) + (n.enabled ? " on: " : " off");
+    for (size_t i = 0; i < n.point_ids.size(); i++) {
+      if (i != 0)
+        s += ",";
+      s += std::to_string(n.point_ids[i]);
+    }
+  }
+  return s.empty() ? "none" : s;
+}
+
 void IsolarcloudComponent::publish_beat_() {
   std::vector<TelemetryDevice> devs;
   this->list_devices_(devs);
