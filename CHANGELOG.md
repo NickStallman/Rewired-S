@@ -15,6 +15,8 @@ All notable changes to Rewired-S are recorded here. The format follows
 - The live-data answer carries the point id the cloud asked for. A signal that sits in two points
   of a table (0x2077 at 15 and 7775 of the string-inverter table) was answered under the first
   one.
+- The logger reports its WLAN signal strength (cloud point 23014) and its Ethernet link state
+  (point 23016) again. The portal showed a dash where the stock app showed the signal.
 
 ## [0.9.2] - 2026-11-16
 
