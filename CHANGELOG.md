@@ -12,6 +12,11 @@ All notable changes to Rewired-S are recorded here. The format follows
   dropped, retried, down for).
 
 ### Fixed
+- The cloud uplink recovers by itself when the link's DNS servers go missing. The Ethernet
+  component's lease retries clear lwIP's DNS server list (ESP-IDF `esp_netif_dhcpc_start`), and
+  nothing published them again until the Wi-Fi lease was renewed: every name lookup failed at
+  once ("getaddrinfo() returns 202") and the uplink stayed down for hours. The active
+  interface's DNS server is republished every 10 s and before every connect.
 - The live-data answer carries the point id the cloud asked for. A signal that sits in two points
   of a table (0x2077 at 15 and 7775 of the string-inverter table) was answered under the first
   one.

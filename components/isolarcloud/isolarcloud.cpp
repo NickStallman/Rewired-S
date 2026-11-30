@@ -688,6 +688,12 @@ void IsolarcloudComponent::start_client_() {
   cfg.buffer.out_size = 4096;
   cfg.outbox.limit = 64 * 1024;
 
+#ifdef ISOLARCLOUD_ACTIVE_NET
+  // The TLS connect resolves the broker name: republish the active interface's DNS server first
+  // (the Ethernet lease retries clear lwIP's list, see sungrow_board/net_active.h).
+  sungrow_board::refresh_dns_servers();
+#endif
+
   this->client_ = esp_mqtt_client_init(&cfg);
   if (this->client_ == nullptr) {
     this->set_error_("esp_mqtt_client_init failed");
