@@ -24,11 +24,15 @@
 #endif
 
 #include "diag.h"
+#include "net_active.h"
 #ifdef USE_SUNGROW_WDOG
 #include <hal/gpio_ll.h>
 #endif
 
 namespace esphome::sungrow_board {
+
+/// Last DNS republish (the Ethernet lease retries clear lwIP's DNS server list).
+static uint32_t s_dns_refresh_ms = 0;
 
 static const char *const TAG = "sungrow_board";
 
@@ -300,6 +304,15 @@ void SungrowBoard::loop() {
   if (now - this->net_fallback_last_ms_ >= 1000) {
     this->net_fallback_last_ms_ = now;
     this->net_fallback_loop_(now);
+  }
+#endif
+#ifdef USE_NETWORK
+  // The Ethernet component's lease retries clear lwIP's DNS server list; republish the active
+  // interface's server so name lookups keep working (see net_active.h).
+  const uint32_t dns_now = millis();
+  if (dns_now - s_dns_refresh_ms >= 10000) {
+    s_dns_refresh_ms = dns_now;
+    refresh_dns_servers();
   }
 #endif
 }

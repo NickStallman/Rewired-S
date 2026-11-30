@@ -450,6 +450,10 @@ class ModbusMaster {
   /// the inverter found first is 1 and the SBR stacks it reports follow. 0 until the device is
   /// identified. Ids are kept for the rest of the boot.
   uint16_t device_id(uint8_t index) const;
+  /// The id the next device would get (the stock's DM_AddDevice order: the devices found first
+  /// get 1, 2, ...). A device that is not on the bus (the grid meter behind an inverter's meter
+  /// port) takes the next free one, so the cloud keys it like the stock did.
+  uint16_t next_device_id() const;
   Device *find_device_by_address(uint8_t addr);
   /// Gap before a frame to device `d` (nullptr: unknown address) incl. the 3.5-char floor.
   uint32_t frame_gap(const Device *d) const;

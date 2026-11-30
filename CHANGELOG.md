@@ -5,6 +5,28 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The diagnostics report names the grid meter's cloud state (the meter's own power, whether cloud
+  point 8018 goes out with it, the import and export totals), the live-data state the cloud asked
+  for (cmdType 10421: the devices and their point ids) and the uplink's publish queue (queued,
+  dropped, retried, down for).
+
+### Fixed
+- The cloud uplink recovers by itself when the link's DNS servers go missing. The Ethernet
+  component's lease retries clear lwIP's DNS server list (ESP-IDF `esp_netif_dhcpc_start`), and
+  nothing published them again until the Wi-Fi lease was renewed: every name lookup failed at
+  once ("getaddrinfo() returns 202") and the uplink stayed down for hours. The active
+  interface's DNS server is republished every 10 s and before every connect.
+- The grid meter behind the inverter's meter port is reported to iSolarCloud as a device of its
+  own (the cloud's meter type, the inverter as its parent), the way the stock dongle does. The
+  portal keys its Meter1 card on that device: without it the card stayed offline even though
+  the meter's values arrived with the inverter's data (#15).
+- The live-data answer carries the point id the cloud asked for. A signal that sits in two points
+  of a table (0x2077 at 15 and 7775 of the string-inverter table) was answered under the first
+  one.
+- The logger reports its WLAN signal strength (cloud point 23014) and its Ethernet link state
+  (point 23016) again. The portal showed a dash where the stock app showed the signal.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

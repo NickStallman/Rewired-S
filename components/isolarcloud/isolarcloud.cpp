@@ -313,7 +313,8 @@ void IsolarcloudComponent::refresh_logger_signals_() {
 }
 
 void IsolarcloudComponent::refresh_logger_network_() {
-  // 0x1202 active link IP (point 23241, devinfo "5767"), 0x1203 Wi-Fi SSID (point 23242).
+  // 0x1202 active link IP (point 23241, devinfo "5767"), 0x1203 Wi-Fi SSID (point 23242),
+  // 0x1134 WLAN signal strength (point 23014, dBm), 0x1185 Ethernet link state (point 23016).
   char ip[network::IP_ADDRESS_BUFFER_SIZE] = "";
 #ifdef ISOLARCLOUD_ACTIVE_NET
   const network::IPAddresses addrs = sungrow_board::active_ip_addresses();
@@ -331,7 +332,17 @@ void IsolarcloudComponent::refresh_logger_network_() {
   if (wifi::global_wifi_component != nullptr) {
     char ssid[wifi::SSID_BUFFER_SIZE] = "";
     this->logger_sigs_.set_str(0x1203, wifi::global_wifi_component->wifi_ssid_to(ssid));
+    // The signal strength belongs to the Wi-Fi link: while it is down there is nothing to report
+    // (the portal keeps the last value it has, then shows a dash).
+    if (wifi::global_wifi_component->is_connected())
+      this->logger_sigs_.set_s16(0x1134, static_cast<int16_t>(wifi::global_wifi_component->wifi_rssi()));
+    else
+      this->logger_sigs_.erase(0x1134);
   }
+#endif
+#ifdef ISOLARCLOUD_ACTIVE_NET
+  // 1 = the cable is linked, 0 = down (the stock reports the same point).
+  this->logger_sigs_.set_u16(0x1185, sungrow_board::ethernet_connected() ? 1 : 0);
 #endif
 }
 
@@ -676,6 +687,12 @@ void IsolarcloudComponent::start_client_() {
   cfg.buffer.size = 4096;
   cfg.buffer.out_size = 4096;
   cfg.outbox.limit = 64 * 1024;
+
+#ifdef ISOLARCLOUD_ACTIVE_NET
+  // The TLS connect resolves the broker name: republish the active interface's DNS server first
+  // (the Ethernet lease retries clear lwIP's list, see sungrow_board/net_active.h).
+  sungrow_board::refresh_dns_servers();
+#endif
 
   this->client_ = esp_mqtt_client_init(&cfg);
   if (this->client_ == nullptr) {
@@ -1022,6 +1039,8 @@ void IsolarcloudComponent::publish_rundata_(const CivilTime &data_time) {
   ESP_LOGD(TAG, "loop task stack: %u B free at least", static_cast<unsigned>(uxTaskGetStackHighWaterMark(nullptr)));
   const std::string dt = format_cloud_time(data_time);
   const std::string topic = this->topics_.pub("rundata/5min");
+  // The logger's link values (signal strength, link state) are read now, not at setup.
+  this->refresh_logger_network_();
   // One message per device (the next one follows the previous one's PUBACK): the logger first.
   this->enqueue_(topic, this->formatter_->rundata(logger_device(), &this->logger_sigs_, dt), this->identity_.compress,
                  "rundata 247");
@@ -1162,6 +1181,24 @@ std::string IsolarcloudComponent::beat_signature_(const std::vector<TelemetryDev
     sig += std::to_string(d.dev_code) + ":" + std::to_string(d.dev_type) + (d.online ? ":1;" : ":0;");
   }
   return sig;
+}
+
+// The live-data state the cloud asked for: the devices and, per device, the point ids it wants.
+// The answer to cmdType 10421 only carries the points a device's table knows, so this also says
+// which of the requested points the cloud expects from a table the device does not have.
+std::string IsolarcloudComponent::live_data_state() const {
+  std::string s;
+  for (const auto &n : this->second_.nodes()) {
+    if (!s.empty())
+      s += "; ";
+    s += "devCode " + std::to_string(n.dev_code) + (n.enabled ? " on: " : " off");
+    for (size_t i = 0; i < n.point_ids.size(); i++) {
+      if (i != 0)
+        s += ",";
+      s += std::to_string(n.point_ids[i]);
+    }
+  }
+  return s.empty() ? "none" : s;
 }
 
 void IsolarcloudComponent::publish_beat_() {

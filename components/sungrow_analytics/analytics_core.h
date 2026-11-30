@@ -550,6 +550,10 @@ struct BundleFeatures {
   bool analytics_enabled{false};
   bool cloud_present{false}, cloud_enabled{false}, cloud_connected{false}, cloud_error{false};
   uint32_t cloud_failures{0};
+  /// The live-data state the cloud asked for (cmdType 10421) and the publish queue's state.
+  std::string cloud_live;
+  std::string cloud_last_publish;
+  uint32_t cloud_queued{0}, cloud_dropped{0}, cloud_retries{0}, cloud_down_s{0};
   bool mqtt_present{false}, mqtt_connected{false};
   bool mbtcp_present{false}, mbtcp_enabled{false};
   uint32_t mbtcp_requests{0}, mbtcp_exceptions{0}, mbtcp_dropped{0}, mbtcp_rejected{0};
@@ -610,6 +614,8 @@ struct BundleDevice {
   std::vector<BundleJob> jobs;
   std::vector<std::pair<std::string, std::string>> static_values;
   std::vector<std::pair<const char *, std::string>> versions;
+  /// The grid meter behind the inverter's meter port (empty when the device has none).
+  std::string meter;
 };
 
 inline void write_line(std::string &out, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
@@ -651,6 +657,11 @@ inline void write_features(std::string &out, const BundleFeatures &f) {
                static_cast<unsigned>(f.cloud_failures));
   else
     out += "cloud uplink: not built\n";
+  if (f.cloud_present)
+    write_line(out, "cloud: live data %s, last publish \"%s\", queued %u, dropped %u, retries %u, down %u s",
+               f.cloud_live.c_str(), f.cloud_last_publish.c_str(), static_cast<unsigned>(f.cloud_queued),
+               static_cast<unsigned>(f.cloud_dropped), static_cast<unsigned>(f.cloud_retries),
+               static_cast<unsigned>(f.cloud_down_s));
   if (f.mqtt_present)
     write_line(out, "mqtt: %s", f.mqtt_connected ? "connected" : "not connected");
   else
@@ -732,6 +743,8 @@ inline void write_device_support(std::string &out, const BundleDevice &d) {
              static_cast<unsigned>(d.sent), static_cast<unsigned>(d.received), static_cast<unsigned>(d.timeouts),
              static_cast<unsigned>(d.crc_errors), static_cast<unsigned>(d.exceptions),
              static_cast<double>(d.loss_pct));
+  if (!d.meter.empty())
+    write_line(out, "meter: %s", d.meter.c_str());
   if (!d.ident_raw.empty()) {
     write_line(out, "identification reply: fn %u, %u registers from %u", d.ident_fn,
                static_cast<unsigned>(d.ident_raw.size() / 2), d.ident_start);

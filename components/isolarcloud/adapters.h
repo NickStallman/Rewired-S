@@ -28,6 +28,7 @@
 #include "../sungrow_extflash/sigdata.h"
 #endif
 #ifdef ISOLARCLOUD_BIND_DATAMODEL
+#include "../sungrow_datamodel/derived.h"
 #include "../sungrow_datamodel/signal_store.h"
 #endif
 #ifdef ISOLARCLOUD_BIND_MODBUS
@@ -79,6 +80,9 @@ class StoreTelemetrySource : public TelemetrySource {
   bool get_signal(uint8_t device_index, uint16_t sigid, TelemetrySignal &out) const override;
 
  protected:
+  /// True when the device is an inverter that serves a grid meter (its meter's active power is
+  /// read): the meter is then reported to the cloud as a device of its own.
+  bool meter_present(uint8_t device_index) const;
   /// Battery parent link: 0x2022 (doc 10751, the inverter's model class) reads as 1 if < 3 else
   /// 14 (upDevType), and 0x2028 is the devCode of the device at the Modbus address in 0x2021
   /// (doc 10750, upDevCode).

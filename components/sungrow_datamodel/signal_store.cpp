@@ -323,6 +323,9 @@ void SignalStore::run_derived_(uint8_t device, const RegisterTable &table, uint8
     // with the source stock reads there (0x230C on the EMS firmware line).
     if (meter)
       update_meter_cloud(*this, device);
+    // The meter behind the inverter's meter port, as a device of its own (the cloud reports it
+    // with the meter's own signal ids).
+    update_meter_device(*this, device, METER_DEVICE_INDEX);
     if (hybrid && inverter_model_family(this->dev_type(device)) == ModelFamily::HYBRID)
       update_hybrid_cloud(*this, device);
   }
