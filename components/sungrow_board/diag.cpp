@@ -369,8 +369,9 @@ std::string diag_report() {
                 reset_reason_name(s_reason), static_cast<unsigned>(psram_size_bytes() / 1024));
   s += buf;
   // The DNS server of the link that carries the traffic: an empty list is why a name lookup fails.
-  std::snprintf(buf, sizeof(buf), "network: %s, dns %s\n", active_network_name(),
-                active_dns_server().empty() ? "none" : active_dns_server().c_str());
+  std::snprintf(buf, sizeof(buf), "network: %s, dns %s, lwip dns %s\n", active_network_name(),
+                active_dns_server().empty() ? "none" : active_dns_server().c_str(),
+                lwip_dns_server().empty() ? "none" : lwip_dns_server().c_str());
   s += buf;
   s += journal_text(sg_diag_rtc.journal);
   s += "\nPrevious boot: " + s_last_reset + "\n";

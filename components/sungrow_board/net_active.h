@@ -5,6 +5,10 @@
 #include <cstdio>
 
 #include "esphome/core/defines.h"
+#ifdef USE_LWIP
+#include "esphome/core/helpers.h"
+#include "lwip/dns.h"
+#endif
 
 #ifdef USE_NETWORK
 
@@ -91,6 +95,28 @@ inline std::string active_dns_server() {
   return buf;
 #endif
   return "";
+}
+
+/// The DNS server lwIP itself uses, as text, "" if the list is empty. That list is what a name
+/// lookup asks, and it is emptied by every DHCP client start (ESP-IDF `dns_clear_servers`).
+inline std::string lwip_dns_server() {
+#ifdef USE_LWIP
+  ip_addr_t addr = {};
+  {
+    LwIPLock lock;
+    if (dns_getserver(&addr) != ESP_OK)
+      return "";
+  }
+  if (ip_addr_isany_val(addr))
+    return "";
+  char buf[32];
+  snprintf(buf, sizeof(buf), "%d.%d.%d.%d", (int) ((addr.u_addr.ip4.addr >> 0) & 0xFF),
+           (int) ((addr.u_addr.ip4.addr >> 8) & 0xFF), (int) ((addr.u_addr.ip4.addr >> 16) & 0xFF),
+           (int) ((addr.u_addr.ip4.addr >> 24) & 0xFF));
+  return buf;
+#else
+  return "";
+#endif
 }
 
 /// Republish the active interface's DNS server to lwIP.
