@@ -1685,5 +1685,13 @@ uint16_t ModbusMaster::device_id(uint8_t index) const {
   return 0;
 }
 
+uint16_t ModbusMaster::next_device_id() const {
+  // Hand out the ids of the devices already known, so the next free one is the id a device
+  // added now would get.
+  for (const auto &d : this->devices_)
+    (void) this->device_id(d.config().index);
+  return this->next_device_id_;
+}
+
 }  // namespace sungrow_modbus
 }  // namespace esphome

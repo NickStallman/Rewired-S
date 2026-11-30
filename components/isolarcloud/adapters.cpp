@@ -130,6 +130,11 @@ uint16_t table_type_for_family(sungrow_datamodel::Family family) {
   }
 }
 
+bool StoreTelemetrySource::meter_present(uint8_t device_index) const {
+  TelemetrySignal s;
+  return this->get_signal(device_index, 0x2182, s) && s.valid;
+}
+
 void StoreTelemetrySource::list_devices(std::vector<TelemetryDevice> &out) const {
   out.clear();
 #ifdef ISOLARCLOUD_BIND_MODBUS
@@ -149,6 +154,30 @@ void StoreTelemetrySource::list_devices(std::vector<TelemetryDevice> &out) const
       }
       td.dev_type = cloud_dev_type_for_table(td.table_type);
       out.push_back(td);
+    }
+    // The grid meter behind an inverter's meter port: it is not a device on the bus, but the
+    // stock reports it as one (devType 7) with the inverter as its parent, and the portal keys
+    // its Meter1 card on that device id.
+    for (const auto &d : this->master_->devices()) {
+      const uint8_t index = d.config().index;
+      if (!this->meter_present(index))
+        continue;
+      TelemetryDevice td;
+      td.index = sungrow_datamodel::METER_DEVICE_INDEX;
+      td.address = d.config().address;
+      td.dev_code = this->master_->next_device_id();
+      td.table_type = 0x12;  // the meter's table type: cloud devType 7
+      td.dev_type = cloud_dev_type_for_table(td.table_type);
+      td.online = true;
+      for (const auto &e : out) {
+        if (e.index == index) {
+          td.up_dev_code = e.dev_code;
+          td.up_dev_type = e.dev_type;
+          td.has_up = true;
+        }
+      }
+      out.push_back(td);
+      break;  // one meter
     }
     return;
   }

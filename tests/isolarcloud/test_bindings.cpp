@@ -339,6 +339,58 @@ TEST(string_inverter_meter_power_reaches_the_cloud) {
   CHECK(f.rundata(devs[0], &src, "t").find("8018") == std::string::npos);
 }
 
+// The grid meter behind the inverter's meter port is reported as a device of its own (the cloud's
+// meter type, the inverter as its parent), the way the stock does: the portal keys its Meter1
+// card on that device id.
+TEST(meter_is_reported_as_a_device_of_its_own) {
+  dm::SignalStore store;
+  mb::ModbusMaster master;
+  master.set_store(&store);
+  mb::DeviceConfig inv;
+  inv.index = 0;
+  inv.address = 1;
+  inv.table = &dm::get_table(dm::TableId::INV_PROTO3);
+  inv.dev_type = 21;  // SG5.0RS: residential string inverter
+  master.add_device(inv);
+  master.start();
+  // The inverter serves a meter: 5601 reads -3122 W.
+  uint8_t mp[4] = {0xF3, 0xCE, 0xFF, 0xFF};
+  store.ingest_block(0, *inv.table, 4, 5601, mp, 2, dm::WordOrder::LOW_WORD_FIRST);
+  StoreTelemetrySource src(&store);
+  src.set_master(&master);
+  std::vector<TelemetryDevice> devs;
+  src.list_devices(devs);
+  CHECK_EQ(devs.size(), 2u);
+  CHECK_EQ(devs[0].dev_code, 1);  // the inverter
+  CHECK_EQ(devs[0].dev_type, 1);
+  CHECK_EQ(devs[1].dev_code, 2);  // the meter takes the next free id
+  CHECK_EQ(devs[1].dev_type, 7);  // the cloud's meter type
+  CHECK(devs[1].has_up);
+  CHECK_EQ(devs[1].up_dev_code, 1u);
+  CHECK_EQ(devs[1].up_dev_type, 1u);
+  // Its run data carries the meter's points under the meter's own ids.
+  BusinessFormatter f;
+  std::string j = f.rundata(devs[1], &src, "20261018120000");
+  CHECK(j.find("\"devCode\":2,\"devType\":7,\"upDevType\":1,\"upDevCode\":1") != std::string::npos);
+  CHECK(j.find("\"8018\":\"-3121.999979019\"") != std::string::npos);
+  // Without a meter the inverter serves no meter power: no meter device.
+  dm::SignalStore store2;
+  mb::ModbusMaster master2;
+  master2.set_store(&store2);
+  mb::DeviceConfig inv2;
+  inv2.index = 0;
+  inv2.address = 1;
+  inv2.table = &dm::get_table(dm::TableId::INV_PROTO3);
+  inv2.dev_type = 21;
+  master2.add_device(inv2);
+  master2.start();
+  StoreTelemetrySource src2(&store2);
+  src2.set_master(&master2);
+  std::vector<TelemetryDevice> devs2;
+  src2.list_devices(devs2);
+  CHECK_EQ(devs2.size(), 1u);
+}
+
 // ---------------------------------------------------------------------------------------------
 TEST(getparam_reader) {
   struct Pending {

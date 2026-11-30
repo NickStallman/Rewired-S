@@ -425,6 +425,48 @@ void update_meter_cloud(SignalStore &st, uint8_t dev) {
     copy_raw(st, dev, SIG_METER_ACTIVE_POWER_SG, SIG_CLOUD_METER_POWER, TYPE_S32, 4);
 }
 
+// The grid meter behind the inverter's meter port, as a device of its own: the meter family's
+// signal ids filled from the values the inverter keeps of its meter.
+namespace {
+struct MeterMirror {
+  uint16_t meter_sig;  ///< the meter family's signal id
+  uint16_t inv_sig;    ///< the inverter family's signal id
+  double factor;       ///< inverter unit -> meter unit
+};
+// The inverter keeps the meter's active power and phase powers in W (5601, 5603-5607), the phase
+// voltages in 0.1 V (5741-5743), the phase currents in 0.01 A (5744-5746), the grid frequency in
+// 0.01 Hz (5737), the reactive power in var (5738) and the import/export totals in 0.1 kWh
+// (5615 / 5611). The stored values are already in engineering units (W, V, A, Hz, var, kWh); the
+// meter family keeps kW and kvar, so only the powers are converted.
+constexpr MeterMirror kMeterMirror[] = {
+    {0x200A, 0x2182, 1.0 / 1000.0},  // active power: W -> kW
+    {0x2023, 0x2183, 1.0 / 1000.0},  // phase A active power
+    {0x2024, 0x2184, 1.0 / 1000.0},  // phase B active power
+    {0x2025, 0x2185, 1.0 / 1000.0},  // phase C active power
+    {0x2000, 0x20A7, 1.0},           // phase A voltage
+    {0x2001, 0x20A9, 1.0},           // phase B voltage
+    {0x2002, 0x20AB, 1.0},           // phase C voltage
+    {0x2006, 0x20B4, 1.0},           // phase A current
+    {0x2007, 0x20B5, 1.0},           // phase B current
+    {0x2008, 0x20B6, 1.0},           // phase C current
+    {0x2022, 0x20A5, 1.0},           // grid frequency
+    {0x200C, 0x20A3, 1.0 / 1000.0},  // reactive power: var -> kvar
+    {0x200E, 0x2506, 1.0},           // forward (import) active energy
+    {0x200F, 0x2504, 1.0},           // reverse (export) active energy
+};
+}  // namespace
+
+void update_meter_device(SignalStore &st, uint8_t dev, uint8_t meter_dev) {
+  for (const auto &m : kMeterMirror) {
+    const Signal *s = st.get(dev, m.inv_sig);
+    if (s == nullptr || !s->valid) {
+      st.clear(meter_dev, m.meter_sig);
+      continue;
+    }
+    st.set_float(meter_dev, m.meter_sig, static_cast<float>(s->number() * m.factor));
+  }
+}
+
 void update_hybrid_cloud(SignalStore &st, uint8_t dev) {
   uint64_t fe = 0, fw = 0;
   const bool bit22 = st.get_bits(dev, 0x2173, &fe) && (fe & (1u << 22)) != 0;

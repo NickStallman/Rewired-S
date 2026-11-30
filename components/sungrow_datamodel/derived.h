@@ -107,6 +107,15 @@ static constexpr uint16_t SIG_METER_ACTIVE_POWER_SG = 0x2540;  ///< SG public ma
 /// import (grid purchase) and export (feed-in).
 static constexpr uint16_t SIG_TOTAL_IMPORT_ENERGY = 0x2506;
 static constexpr uint16_t SIG_TOTAL_EXPORT_ENERGY = 0x2504;
+/// The store device index of the grid meter behind an inverter's meter port. The meter has no
+/// device of its own on the bus, so its values live in their own slot (the meter family's signal
+/// ids, which the inverter family's ids would collide with).
+static constexpr uint8_t METER_DEVICE_INDEX = 0xFD;
+/// Fill the meter device's signals from the values the inverter keeps of its meter (5601 and
+/// friends): the meter family holds engineering units (kW, V, A, Hz, kvar, kWh), the inverter
+/// the raw register values (W, 0.1 V, 0.01 A, 0.01 Hz, var, 0.1 kWh). Every target is cleared
+/// when its source is not served.
+void update_meter_device(SignalStore &store, uint8_t inverter_device, uint8_t meter_device);
 /// True when a kAbsentRules entry of (family, sigid) says this decoded value is "not served";
 /// `bits` is the decoded raw value of an `nreg`-register row.
 bool absent_by_rule(const SignalStore &store, Family family, uint8_t device, uint16_t sigid, uint64_t bits,

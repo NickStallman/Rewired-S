@@ -199,6 +199,12 @@ Daily counters reset at midnight (HA state class `total_increasing`).
 
 All meter rows except Meter active power are absent when no meter is connected (§1).
 
+The meter is reported to iSolarCloud as a device of its own (the cloud's meter type, the inverter
+as its parent) with the values above under the meter's own signal ids: the portal keys its
+Meter1 card on that device, and the card shows the meter's power, phases and import/export
+totals. The meter has no serial number of its own (it is behind the inverter), so the portal
+shows none.
+
 ## 8. Value lists
 
 **Operating status** (5221; also SG 5038 and SH 13000):

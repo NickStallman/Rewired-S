@@ -897,6 +897,37 @@ TEST(meter_rows_absent_without_meter) {
   CHECK(std::fabs(st.get_number(0, 0x20A5) - 50.01) < 1e-4);
 }
 
+// The grid meter behind the inverter's meter port, as a device of its own: the meter family's
+// signal ids filled from the values the inverter keeps (5601 and friends), in the meter's units.
+TEST(meter_device_mirrors_the_inverter_values) {
+  const RegisterTable &p3 = get_table(TableId::INV_PROTO3);
+  SignalStore st;
+  st.set_dev_type(0, 21);  // string inverter (SG5.0RS)
+  uint8_t mp[4] = {0xF3, 0xCE, 0xFF, 0xFF};  // 5601: -3122 W
+  st.ingest_block(0, p3, 4, 5601, mp, 2);
+  // The meter holds kW, the inverter W.
+  CHECK(std::fabs(st.get_number(METER_DEVICE_INDEX, 0x200A) + 3.122) < 1e-6);
+  uint8_t pp[4] = {0xF3, 0xCE, 0xFF, 0xFF};  // 5603: phase A, -3122 W
+  st.ingest_block(0, p3, 4, 5603, pp, 2);
+  CHECK(std::fabs(st.get_number(METER_DEVICE_INDEX, 0x2023) + 3.122) < 1e-6);
+  // The import total (5615, u32 in 0.1 kWh) reaches the meter as kWh.
+  uint8_t imp[4];
+  put32lw(imp, 26468);  // 2646.8 kWh
+  st.ingest_block(0, p3, 4, 5615, imp, 2);
+  CHECK(std::fabs(st.get_number(METER_DEVICE_INDEX, 0x200E) - 2646.8) < 1e-3);
+  // The phase A voltage (5741, 0.1 V) reaches the meter as V.
+  uint8_t v[2];
+  put16(v, 2300);  // 230.0 V
+  st.ingest_block(0, p3, 4, 5741, v, 1);
+  CHECK(std::fabs(st.get_number(METER_DEVICE_INDEX, 0x2000) - 230.0) < 1e-3);
+  // A meterless inverter: the mirror is empty, so the cloud reports no meter device.
+  SignalStore s2;
+  s2.set_dev_type(0, 21);
+  s2.ingest_block(0, p3, 4, 5615, imp, 2);
+  CHECK(!s2.is_valid(METER_DEVICE_INDEX, 0x200A));
+  CHECK(s2.is_valid(METER_DEVICE_INDEX, 0x200E));  // the inverter still keeps the totals
+}
+
 // The grid meter's power for the cloud: 0x2326 (the meter's active power) is derived for every
 // inverter family, so the string-inverter cloud table sends the grid power (point 8018). A
 // hybrid fills the same signal from its own source (0x230C on the EMS firmware line).

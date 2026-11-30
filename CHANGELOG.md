@@ -17,6 +17,10 @@ All notable changes to Rewired-S are recorded here. The format follows
   nothing published them again until the Wi-Fi lease was renewed: every name lookup failed at
   once ("getaddrinfo() returns 202") and the uplink stayed down for hours. The active
   interface's DNS server is republished every 10 s and before every connect.
+- The grid meter behind the inverter's meter port is reported to iSolarCloud as a device of its
+  own (the cloud's meter type, the inverter as its parent), the way the stock dongle does. The
+  portal keys its Meter1 card on that device: without it the card stayed offline even though
+  the meter's values arrived with the inverter's data (#15).
 - The live-data answer carries the point id the cloud asked for. A signal that sits in two points
   of a table (0x2077 at 15 and 7775 of the string-inverter table) was answered under the first
   one.
