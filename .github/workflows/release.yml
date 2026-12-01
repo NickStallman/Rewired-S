@@ -123,7 +123,7 @@ jobs:
             cp "$d"/* "site/firmware/$entry/"
           done
           python3 -I tools/pages_index.py --version "${{ steps.meta.outputs.version }}" --out site/index.html
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: site
       - name: GitHub pre-release
