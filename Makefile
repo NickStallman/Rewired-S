@@ -55,14 +55,14 @@ SUB_PY_TESTS := $(addprefix tests/,$(shell sed -n 's/^\tpython3[^ ]* \(-I \)\{0,
 PY_TESTS := $(filter-out $(SUB_PY_TESTS) tests/test_remote_package.py,$(wildcard tests/test_*.py))
 
 .PHONY: all test test-host datamodel modbus modbus_tcp control capture debug extflash board analytics settings \
-        isolarcloud isolarcloud-integration python web web-assets check-web-assets gen check-gen config config-remote \
+        isolarcloud isolarcloud-integration csip_aus python web web-assets check-web-assets gen check-gen config config-remote \
         config-prebuilt compile compile-debug sgu sgu-keys hygiene deploy syslog clean
 all: test
 
 test: test-host web
 	@echo "== all host suites passed"
 
-test-host: check-gen datamodel modbus modbus_tcp control capture debug extflash board analytics settings isolarcloud isolarcloud-integration python
+test-host: check-gen datamodel modbus modbus_tcp control capture debug extflash board analytics settings isolarcloud isolarcloud-integration csip_aus python
 	@echo "== host suites passed"
 
 datamodel:
@@ -100,6 +100,10 @@ board:
 analytics:
 	@echo "== tests/analytics (usage batch, throttle, schedule, upload cap, scrubber, report)"
 	$(MAKE) -C tests/analytics test
+
+csip_aus:
+	@echo "== tests/csip_aus (CSIP-AUS XML resources, control selection, responses, command mapping)"
+	$(MAKE) -C tests/csip_aus
 
 settings:
 	@echo "== tests/settings (web login, MQTT settings and cloud version records of the prebuilt images)"
@@ -205,3 +209,4 @@ clean:
 	$(MAKE) -C tests/analytics clean
 	$(MAKE) -C tests/settings clean
 	$(MAKE) -C tests/isolarcloud clean
+	$(MAKE) -C tests/csip_aus clean

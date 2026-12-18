@@ -1,0 +1,33 @@
+# CSIP-AUS (SA TS 5573 / IEEE 2030.5) direct client (components/csip_aus, docs/csip_aus.md).
+#
+# Optional package: add it to a site file on top of an entry. The utility (DNSP) handbook provides
+# the server URL and the device certificate/key; the utility registers the certificate's LFDI out
+# of band. Set in the site file:
+#   substitutions:
+#     csip_base_url: "https://utility.example/api/v2"   # server root, or the .../dcap URL
+#     csip_rated_w: "5000"                              # inverter AC rating in watts (e.g. SG5.0RS)
+#   packages:
+#     entry: !include ../../winet-s.yaml
+#     csip_aus: !include ../../common/csip_aus.yaml
+# and put the PEM blocks in secrets.yaml (csip_client_cert, csip_client_key; optional csip_ca_cert).
+#
+# Controls reach the inverter through sungrow_control, so the "Inverter writes enabled" switch must
+# be on. String inverters (SG) only: power limitation (5007/5008) and start/stop (5006 or the
+# protocol-4 register); hybrid export limits are not mapped yet.
+csip_aus:
+  base_url: ${csip_base_url}
+  rated_w: ${csip_rated_w}
+  client_cert: !secret csip_client_cert
+  client_key: !secret csip_client_key
+  # ca_cert: !secret csip_ca_cert    # private/utility CA; default: the ESP-IDF certificate bundle
+  # lfdi: "..."                      # override the hash of client_cert
+  # poll_interval: 30s
+  # device: 0                        # sungrow_modbus device index of the inverter
+  # set_grad_w: 100                  # hundredths of a percent per second (DERSettings setGradW)
+  # csip_namespace: https://csipaus.org/ns  # CSIP-AUS extension namespace (v1.3: https://csipaus.org/ns/v1.3)
+  state:
+    name: CSIP state
+  active_control:
+    name: CSIP active control
+  last_error:
+    name: CSIP last error

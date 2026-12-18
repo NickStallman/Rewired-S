@@ -161,6 +161,7 @@ compatibility chart this report is everything needed to add it. Full description
 | [ESPHome](docs/esphome.md) | compiling your own image: your configuration, secrets, entries, options, make targets |
 | [Home Assistant](docs/home_assistant.md) | MQTT discovery, entity names, the dongle's own entities, dashboards |
 | [Control](docs/control.md) | every writable setting, the safety model, the write paths |
+| [CSIP-AUS client](docs/csip_aus.md) | IEEE 2030.5 utility controls: setup, mapping, limitations |
 | [Back to stock](docs/back_to_stock.md) | three ways back and what is preserved |
 | [Cloud identity](docs/cloud_identity.md) | how the dongle presents itself to iSolarCloud |
 | [Usage reporting](docs/analytics.md) | what is sent, when, and how to turn it off |

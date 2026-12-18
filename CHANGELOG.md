@@ -5,6 +5,14 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- CSIP-AUS (SA TS 5573 / IEEE 2030.5) direct client (`components/csip_aus`, optional package
+  `common/csip_aus.yaml`, `docs/csip_aus.md`): polls a utility server over HTTPS with the
+  device certificate, tracks EndDevice → FunctionSetAssignments → DERPrograms → DERControls and
+  DefaultDERControl, sends DERControlResponses, publishes DERCapability/DERSettings/DERStatus,
+  and enacts site export/active-power limits and connect/energize on a string inverter through
+  `sungrow_control`. Host tests in `tests/csip_aus`.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

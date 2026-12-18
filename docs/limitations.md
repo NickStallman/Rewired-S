@@ -98,6 +98,18 @@ are not confirmed on hardware.
 - ZS devices whose protocol code lacks "AA" are treated as protocol 3 (family `unit`) on both
   dongles.
 
+## CSIP-AUS client
+
+- The client supports string inverters only: `opModExpLimW` and `opModMaxLimW` map to the power
+  limitation, `opModConnect` / `opModEnergize` to start/stop. Hybrid export limits and the
+  import, generation and load limits are ignored (`docs/csip_aus.md`).
+- Polling only, no subscriptions or long-poll notifications, and no MirrorUsagePoint telemetry,
+  in-band EndDevice registration, opt-out, pricing or messaging.
+- DERStatus follows the last start/stop command rather than reading the inverter's live running
+  state, and is uploaded on the next poll or every 5 minutes.
+- Not tested against a live utility server; the stock dongle's certificate and registration
+  cannot be reused, so the utility has to enroll the new LFDI.
+
 ## Modbus-TCP
 
 - Multi-register values are low word first, following the public Sungrow register documents.
