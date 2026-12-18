@@ -19,7 +19,6 @@
 #include <nvs_flash.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <mbedtls/pk.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/x509_crt.h>
 #include <sdkconfig.h>
@@ -462,7 +461,8 @@ void SungrowCsip::apply_pending_() {
 
 std::string SungrowCsip::lfdi_from_cert_() const {
 #if defined(USE_ESP32)
-  // LFDI: the first 20 bytes of the SHA-256 of the DER SubjectPublicKeyInfo, uppercase hex.
+  // LFDI: the first 20 bytes of the SHA-256 of the DER-encoded leaf certificate, uppercase hex
+  // (Powercor/UE handbook: openssl x509 -outform der -in client.pem | sha256sum | head -c 40).
   if (this->client_cert_.empty())
     return "";
   auto *crt = static_cast<mbedtls_x509_crt *>(calloc(1, sizeof(mbedtls_x509_crt)));
@@ -471,25 +471,19 @@ std::string SungrowCsip::lfdi_from_cert_() const {
   std::string out;
   mbedtls_x509_crt_init(crt);
   if (mbedtls_x509_crt_parse(crt, reinterpret_cast<const unsigned char *>(this->client_cert_.c_str()),
-                             this->client_cert_.size() + 1) == 0) {
-    unsigned char der[1024];
-    const int n = mbedtls_pk_write_pubkey_der(&crt->pk, der, sizeof(der));
-    if (n > 0) {
-      unsigned char hash[32];
-      mbedtls_sha256_context ctx;
-      mbedtls_sha256_init(&ctx);
-      mbedtls_sha256_starts(&ctx, 0);
-      mbedtls_sha256_update(&ctx, der + sizeof(der) - n, static_cast<size_t>(n));
-      mbedtls_sha256_finish(&ctx, hash);
-      mbedtls_sha256_free(&ctx);
-      char hex[41];
-      for (int i = 0; i < 20; i++)
-        std::snprintf(hex + 2 * i, 3, "%02X", hash[i]);
-      hex[40] = '\0';
-      out = hex;
-    } else {
-      ESP_LOGW(TAG, "cannot extract the public key from the client certificate");
-    }
+                             this->client_cert_.size() + 1) == 0 && crt->raw.p != nullptr && crt->raw.len > 0) {
+    unsigned char hash[32];
+    mbedtls_sha256_context ctx;
+    mbedtls_sha256_init(&ctx);
+    mbedtls_sha256_starts(&ctx, 0);
+    mbedtls_sha256_update(&ctx, crt->raw.p, crt->raw.len);
+    mbedtls_sha256_finish(&ctx, hash);
+    mbedtls_sha256_free(&ctx);
+    char hex[41];
+    for (int i = 0; i < 20; i++)
+      std::snprintf(hex + 2 * i, 3, "%02X", hash[i]);
+    hex[40] = '\0';
+    out = hex;
   } else {
     ESP_LOGW(TAG, "cannot parse the client certificate (PEM)");
   }

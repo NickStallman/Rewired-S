@@ -16,11 +16,16 @@ CSIP-AUS connections. It runs on `network` and requires an inverter with a contr
 
 - The server base URL from the utility's handbook (for example `https://utility.example` or
   `https://utility.example/api/v2`). A URL ending in `/dcap` is accepted and shortened.
-- The device certificate and private key the utility issued (PEM). The utility registers the
-  certificate's **LFDI** (the first 20 bytes of the SHA-256 of its DER SubjectPublicKeyInfo, 40
-  hex characters) out of band. The firmware derives and logs it at boot; it can also be computed
-  with `openssl`:
-  `openssl x509 -in device.pem -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | cut -c1-40 | tr a-f A-F`
+- The device certificate and private key the utility issued (PEM; the certificate file must
+  include the full certificate chain of trust, leaf first, as the utility PKI issues it). The
+  utility server authenticates the client by **mutual TLS**: it asks for this certificate during
+  the handshake (an NMI alone is not authentication). The certificate must chain to the
+  utility's own root CA (for United Energy / Powercor / CitiPower: their DERMS SERCA, issued
+  through their MCA / OEM onboarding process, not a self-signed certificate). The utility
+  registers the certificate's **LFDI** (the first 20 bytes of the SHA-256 of the DER-encoded
+  leaf certificate, 40 hex characters) together with the site NMI; the firmware derives and
+  logs it, and `tools/configure_csip.py` prints it. It can also be computed with `openssl`:
+  `openssl x509 -outform der -in device.pem | sha256sum | head -c 40 | tr a-f A-F`
 - The inverter's AC rating in watts (`rated_w`), needed to turn `opModExpLimW` (a site limit in
   W) into the string inverter's power-limitation percentage.
 - A **string inverter** (SG-RS/RT/CX/HX profile `string`). The control profile attaches by device
@@ -102,7 +107,7 @@ set under `csip_aus:` in the site file (or by editing the package):
 |---|---|---|
 | `base_url` | — | Server root (`https://…`), or the `…/dcap` URL |
 | `rated_w` | — | Inverter AC rating in watts (export limits convert against it) |
-| `client_cert` | — | Client X.509 certificate, PEM; its SPKI hash is the LFDI |
+| `client_cert` | — | Client X.509 certificate chain, PEM (leaf first); the leaf's SHA-256 is the LFDI |
 | `client_key` | — | Client private key, PEM |
 | `ca_cert` | ESP-IDF bundle | Server CA certificate, PEM |
 | `lfdi` | hash of `client_cert` | Override the LFDI (40 hex characters) |
