@@ -1,0 +1,16 @@
+# CSIP-AUS client for the pre-built images (components/csip_aus, docs/csip_aus.md).
+#
+# The utility server URL, rating and client certificate/key are not compiled in: they are stored
+# in NVS from POST /api/csip_settings (tools/configure_csip.py --host <dongle> ...). Until then
+# the client stays idle and "CSIP state" reads "unconfigured". Once configured, controls reach a
+# string inverter through sungrow_control, so "Inverter writes enabled" must also be on.
+csip_aus:
+  runtime_settings: true
+  device: 0
+  rated_w: 5000
+  state:
+    name: CSIP state
+  active_control:
+    name: CSIP active control
+  last_error:
+    name: CSIP last error
