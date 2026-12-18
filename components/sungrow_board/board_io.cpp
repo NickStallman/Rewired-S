@@ -2,6 +2,8 @@
 
 #ifdef USE_SUNGROW_BOARD_IO
 
+#include <cstring>
+
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -201,17 +203,26 @@ void BoardIO::set_fallback_ap_enabled(bool enabled) {
 }
 
 void BoardIO::reset_esphome_settings() {
-  ESP_LOGW(TAG, "Erasing ESPHome's NVS namespace \"esphome\" and restarting (external flash untouched)");
+  ESP_LOGW(TAG, "Erasing ESPHome's NVS namespaces (\"esphome\", \"csip_aus\") and restarting (external flash untouched)");
   // Flush pending writes first so nothing lands after the erase; then restart directly (not
   // safe_reboot, whose shutdown hooks could save preferences again).
   global_preferences->sync();
-  nvs_handle_t h;
-  esp_err_t err = nvs_open("esphome", NVS_READWRITE, &h);
-  if (err == ESP_OK) {
-    err = nvs_erase_all(h);
-    if (err == ESP_OK)
-      err = nvs_commit(h);
-    nvs_close(h);
+  esp_err_t err = ESP_OK;
+  // The pre-built images keep the CSIP-AUS certificate/key/URL in their own namespace; the
+  // reset must drop those too.
+  for (const char *ns : {"esphome", "csip_aus"}) {
+    nvs_handle_t h;
+    esp_err_t e = nvs_open(ns, NVS_READWRITE, &h);
+    if (e == ESP_OK) {
+      e = nvs_erase_all(h);
+      if (e == ESP_OK)
+        e = nvs_commit(h);
+      nvs_close(h);
+    }
+    if (e != ESP_OK && !(e == ESP_ERR_NVS_NOT_FOUND && std::strcmp(ns, "esphome") != 0)) {
+      ESP_LOGE(TAG, "NVS erase of %s failed: %s", ns, esp_err_to_name(e));
+      err = e;
+    }
   }
   if (err != ESP_OK)
     ESP_LOGE(TAG, "NVS erase failed: %s", esp_err_to_name(err));

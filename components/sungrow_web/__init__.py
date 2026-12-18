@@ -56,6 +56,8 @@ SungrowAnalytics = cg.esphome_ns.namespace("sungrow_analytics").class_("SungrowA
 # cloud identity reload after a version override (/api/cloud_version).
 SungrowMqttComponent = cg.esphome_ns.namespace("sungrow_mqtt").class_("SungrowMqttComponent", cg.Component)
 IsolarcloudComponent = cg.esphome_ns.namespace("isolarcloud").class_("IsolarcloudComponent", cg.Component)
+# Optional sibling for runtime CSIP-AUS settings (/api/csip_settings, pre-built images).
+SungrowCsip = cg.esphome_ns.namespace("csip_aus").class_("SungrowCsip", cg.Component)
 # Optional: the native OTA component whose password follows the runtime web login (ota_id).
 ESPHomeOTAComponent = cg.esphome_ns.namespace("esphome").class_("ESPHomeOTAComponent", cg.Component)
 
@@ -65,6 +67,7 @@ CONF_SUNGROW_CAPTURE_ID = "sungrow_capture_id"
 CONF_SUNGROW_ANALYTICS_ID = "sungrow_analytics_id"
 CONF_SUNGROW_MQTT_ID = "sungrow_mqtt_id"
 CONF_ISOLARCLOUD_ID = "isolarcloud_id"
+CONF_CSIP_AUS_ID = "csip_aus_id"
 CONF_OTA_ID = "ota_id"
 CONF_LOGIN = "login"
 LOGIN_YAML = "yaml"
@@ -85,6 +88,7 @@ CONFIG_SCHEMA = cv.Schema(
         # Optional: sungrow_mqtt (Settings page broker form) and isolarcloud (identity reload).
         cv.Optional(CONF_SUNGROW_MQTT_ID): cv.use_id(SungrowMqttComponent),
         cv.Optional(CONF_ISOLARCLOUD_ID): cv.use_id(IsolarcloudComponent),
+        cv.Optional(CONF_CSIP_AUS_ID): cv.use_id(SungrowCsip),
         # With login: runtime, keep this native OTA's password equal to the web login password
         # (the ota block needs `password: ""` so its auth path is compiled).
         cv.Optional(CONF_OTA_ID): cv.use_id(ESPHomeOTAComponent),
@@ -197,6 +201,7 @@ async def to_code(config):
     for key, domain, define, setter in (
         (CONF_SUNGROW_MQTT_ID, "sungrow_mqtt", "SUNGROW_WEB_BIND_MQTT", var.set_mqtt),
         (CONF_ISOLARCLOUD_ID, "isolarcloud", "SUNGROW_WEB_BIND_CLOUD", var.set_cloud),
+        (CONF_CSIP_AUS_ID, "csip_aus", "SUNGROW_WEB_BIND_CSIP", var.set_csip),
     ):
         sib_id = config.get(key)
         if sib_id is None:

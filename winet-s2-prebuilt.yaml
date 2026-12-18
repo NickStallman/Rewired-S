@@ -33,6 +33,8 @@ packages:
   diagnostics: !include common/diagnostics.yaml
   # Daily anonymous usage report and diagnostics uploads; the "Usage reporting" switch turns it off.
   analytics: !include common/analytics.yaml
+  # CSIP-AUS utility controls: server URL/certificates stored in NVS from the web API (docs/csip_aus.md).
+  csip_aus: !include common/csip_aus_provisioned.yaml
 
 external_components:
   - source:

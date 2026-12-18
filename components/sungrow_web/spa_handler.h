@@ -104,6 +104,9 @@ class SpaHandler : public AsyncWebHandler {
   void handle_mqtt_settings_post_(AsyncWebServerRequest *request);
   void handle_cloud_version_get_(AsyncWebServerRequest *request);
   void handle_cloud_version_post_(AsyncWebServerRequest *request);
+  // CSIP-AUS runtime settings (pre-built images): GET status, POST settings body.
+  void handle_csip_settings_get_(AsyncWebServerRequest *request);
+  void handle_csip_settings_post_(AsyncWebServerRequest *request, const std::string &body);
   // Boot slots: running / other slot descriptors, and the confirmed switch to the other slot.
   void handle_boot_slot_get_(AsyncWebServerRequest *request);
   void handle_boot_slot_post_(AsyncWebServerRequest *request);
@@ -114,7 +117,7 @@ class SpaHandler : public AsyncWebHandler {
     size_t total{0};         ///< Content-Length
     uint32_t started_ms{0};  ///< first chunk
   };
-  static constexpr size_t BODY_MAX = 8192;
+  static constexpr size_t BODY_MAX = 16384;
   static constexpr uint32_t BODY_TTL_MS = 30000;  ///< a transfer that broke off is forgotten after this
   std::map<AsyncWebServerRequest *, PostBody> bodies_;  ///< keyed by the request being received
   std::mutex bodies_mutex_;

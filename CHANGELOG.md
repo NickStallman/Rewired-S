@@ -11,7 +11,9 @@ All notable changes to Rewired-S are recorded here. The format follows
   device certificate, tracks EndDevice → FunctionSetAssignments → DERPrograms → DERControls and
   DefaultDERControl, sends DERControlResponses, publishes DERCapability/DERSettings/DERStatus,
   and enacts site export/active-power limits and connect/energize on a string inverter through
-  `sungrow_control`. Host tests in `tests/csip_aus`.
+  `sungrow_control`. Pre-built images provision the server URL, rating and client certificate/key
+  at runtime in NVS via `GET/POST /api/csip_settings` (`tools/configure_csip.py`, no web form);
+  the 30 s button reset clears them. Host tests in `tests/csip_aus`.
 
 ## [0.9.2] - 2026-11-16
 

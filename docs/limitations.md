@@ -107,6 +107,9 @@ are not confirmed on hardware.
   in-band EndDevice registration, opt-out, pricing or messaging.
 - DERStatus follows the last start/stop command rather than reading the inverter's live running
   state, and is uploaded on the next poll or every 5 minutes.
+- Pre-built images configure the client only through `tools/configure_csip.py` / `POST
+  /api/csip_settings` (no Settings-page form yet); the certificate and key are stored in NVS in
+  the clear.
 - Not tested against a live utility server; the stock dongle's certificate and registration
   cannot be reused, so the utility has to enroll the new LFDI.
 

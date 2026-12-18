@@ -512,7 +512,8 @@ static bool is_our_get_path(const char *url) {
          std::strcmp(url, "/api/capture_meta") == 0 || std::strcmp(url, "/api/capture_file") == 0 ||
          std::strcmp(url, "/api/diag_send") == 0 || std::strcmp(url, "/api/diag_report") == 0 ||
          std::strcmp(url, "/api/web_login") == 0 || std::strcmp(url, "/api/mqtt_settings") == 0 ||
-         std::strcmp(url, "/api/cloud_version") == 0 || std::strcmp(url, "/api/boot_slot") == 0;
+         std::strcmp(url, "/api/cloud_version") == 0 || std::strcmp(url, "/api/boot_slot") == 0 ||
+         std::strcmp(url, "/api/csip_settings") == 0;
 }
 
 // POST endpoints (inverter writes). Added to the whitelist; still behind digest auth.
@@ -523,7 +524,7 @@ static bool is_our_post_path(const char *url) {
          std::strcmp(url, "/api/capture_start") == 0 || std::strcmp(url, "/api/capture_cancel") == 0 ||
          std::strcmp(url, "/api/diag_send") == 0 || std::strcmp(url, "/api/web_login") == 0 ||
          std::strcmp(url, "/api/mqtt_settings") == 0 || std::strcmp(url, "/api/cloud_version") == 0 ||
-         std::strcmp(url, "/api/boot_slot") == 0;
+         std::strcmp(url, "/api/boot_slot") == 0 || std::strcmp(url, "/api/csip_settings") == 0;
 }
 
 bool SpaHandler::canHandle(AsyncWebServerRequest *request) const {
@@ -1423,6 +1424,46 @@ void SpaHandler::handle_mqtt_settings_post_(AsyncWebServerRequest *request) {
   send_write_result(request, false, "UNAVAILABLE", "MQTT is not configured in this build");
 }
 
+// GET /api/csip_settings -> runtime CSIP-AUS state (never the certificate/key).
+void SpaHandler::handle_csip_settings_get_(AsyncWebServerRequest *request) {
+#ifdef SUNGROW_WEB_BIND_CSIP
+  csip_aus::SungrowCsip *c = this->parent_->csip();
+  if (c != nullptr) {
+    send_json(request, c->settings_json());
+    return;
+  }
+#endif
+  send_json(request, "{\"available\":false,\"configured\":false}");
+}
+
+// POST /api/csip_settings (text/plain body, see components/csip_aus/csip_settings.h) -> WriteResult.
+// Stores base_url, rated_w and the client certificate/key in NVS and applies them on the loop.
+void SpaHandler::handle_csip_settings_post_(AsyncWebServerRequest *request, const std::string &body) {
+#ifdef SUNGROW_WEB_BIND_CSIP
+  csip_aus::SungrowCsip *c = this->parent_->csip();
+  if (c != nullptr) {
+    if (!c->runtime_settings()) {
+      send_json_status(request, 409,
+                       "{\"ok\":false,\"verdict\":\"MANAGED_BY_YAML\",\"message\":\"CSIP settings are set in "
+                       "the configuration\"}");
+      return;
+    }
+    if (body.empty()) {
+      send_write_result(request, false, "INVALID", "empty or oversize settings body");
+      return;
+    }
+    std::string why;
+    if (!c->apply_settings_body(body, &why)) {
+      send_write_result(request, false, "INVALID", why.c_str());
+      return;
+    }
+    send_write_result(request, true, "OK", "settings stored, connecting");
+    return;
+  }
+#endif
+  send_write_result(request, false, "UNAVAILABLE", "CSIP-AUS is not configured in this build");
+}
+
 // GET /api/cloud_version -> {"available","version","source","override","yaml","detected","default"}
 void SpaHandler::handle_cloud_version_get_(AsyncWebServerRequest *request) {
 #ifdef SUNGROW_WEB_HAVE_BOARD
@@ -1581,6 +1622,8 @@ void SpaHandler::dispatch_api_(AsyncWebServerRequest *request, const std::string
       this->handle_web_login_post_(request);
     else if (url == "/api/mqtt_settings")
       this->handle_mqtt_settings_post_(request);
+    else if (url == "/api/csip_settings")
+      this->handle_csip_settings_post_(request, body);
     else if (url == "/api/cloud_version")
       this->handle_cloud_version_post_(request);
     else if (url == "/api/boot_slot")
@@ -1658,6 +1701,10 @@ void SpaHandler::dispatch_api_(AsyncWebServerRequest *request, const std::string
   }
   if (url == "/api/mqtt_settings") {
     this->handle_mqtt_settings_get_(request);
+    return;
+  }
+  if (url == "/api/csip_settings") {
+    this->handle_csip_settings_get_(request);
     return;
   }
   if (url == "/api/cloud_version") {

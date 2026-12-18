@@ -26,6 +26,7 @@ rewired-s-sgu = "sgu:main"
 rewired-s-package-sgu = "package_sgu:main"
 rewired-s-flash-backup = "flash_backup:main"
 rewired-s-read-identity = "read_identity:main"
+rewired-s-configure-csip = "configure_csip:main"
 
 [tool.setuptools]
-py-modules = ["deploy_debug", "fake_iconfig_server", "sgu", "package_sgu", "flash_backup", "read_identity"]
+py-modules = ["deploy_debug", "fake_iconfig_server", "sgu", "package_sgu", "flash_backup", "read_identity", "configure_csip"]

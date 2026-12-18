@@ -53,6 +53,7 @@ CONF_CSIP_NAMESPACE = "csip_namespace"
 CONF_POLL_INTERVAL = "poll_interval"
 CONF_DEVICE = "device"
 CONF_ENABLED = "enabled"
+CONF_RUNTIME_SETTINGS = "runtime_settings"
 CONF_SUNGROW_CONTROL_ID = "sungrow_control_id"
 CONF_STATE = "state"
 CONF_ACTIVE_CONTROL = "active_control"
@@ -87,8 +88,16 @@ def _lfdi(value):
 
 
 def _validate(config):
-    if CONF_CLIENT_CERT not in config or CONF_CLIENT_KEY not in config:
-        raise cv.Invalid("client_cert and client_key are required (the utility's device certificate)")
+    if config[CONF_RUNTIME_SETTINGS]:
+        # Pre-built images: base_url / rated_w / certificates are stored in NVS from
+        # POST /api/csip_settings (tools/configure_csip.py). Optional YAML values are defaults.
+        return config
+    missing = [k for k in (CONF_BASE_URL, CONF_RATED_W, CONF_CLIENT_CERT, CONF_CLIENT_KEY) if k not in config]
+    if missing:
+        raise cv.Invalid(
+            "CSIP needs base_url, rated_w, client_cert and client_key (or runtime_settings: true to "
+            "configure it over the web API); missing: " + ", ".join(missing)
+        )
     return config
 
 
@@ -110,12 +119,13 @@ CONFIG_SCHEMA = cv.All(
     cv.Schema(
         {
             cv.GenerateID(): cv.declare_id(SungrowCsip),
-            cv.Required(CONF_BASE_URL): _base_url,
-            cv.Required(CONF_CLIENT_CERT): _pem,
-            cv.Required(CONF_CLIENT_KEY): _pem,
+            cv.Optional(CONF_RUNTIME_SETTINGS, default=False): cv.boolean,
+            cv.Optional(CONF_BASE_URL): _base_url,
+            cv.Optional(CONF_CLIENT_CERT): _pem,
+            cv.Optional(CONF_CLIENT_KEY): _pem,
             cv.Optional(CONF_CA_CERT): _pem,
             cv.Optional(CONF_LFDI): _lfdi,
-            cv.Required(CONF_RATED_W): cv.float_range(min=1.0, max=100000.0),
+            cv.Optional(CONF_RATED_W): cv.float_range(min=1.0, max=100000.0),
             cv.Optional(CONF_SET_GRAD_W, default=100): cv.int_range(min=0, max=65535),
             cv.Optional(CONF_CSIP_NAMESPACE, default="https://csipaus.org/ns"): cv.All(
                 cv.string_strict, cv.Length(min=1, max=128)
@@ -157,14 +167,19 @@ async def to_code(config):
     cg.add_define("CSIP_AUS_BIND_CONTROL")
     cg.add(var.set_control(await cg.get_variable(control_id)))
 
-    cg.add(var.set_base_url(config[CONF_BASE_URL]))
-    cg.add(var.set_client_cert(config[CONF_CLIENT_CERT]))
-    cg.add(var.set_client_key(config[CONF_CLIENT_KEY]))
+    cg.add(var.set_runtime_settings(config[CONF_RUNTIME_SETTINGS]))
+    if CONF_BASE_URL in config:
+        cg.add(var.set_base_url(config[CONF_BASE_URL]))
+    if CONF_CLIENT_CERT in config:
+        cg.add(var.set_client_cert(config[CONF_CLIENT_CERT]))
+    if CONF_CLIENT_KEY in config:
+        cg.add(var.set_client_key(config[CONF_CLIENT_KEY]))
     if CONF_CA_CERT in config:
         cg.add(var.set_ca_cert(config[CONF_CA_CERT]))
     if CONF_LFDI in config:
         cg.add(var.set_lfdi(config[CONF_LFDI]))
-    cg.add(var.set_rated_w(config[CONF_RATED_W]))
+    if CONF_RATED_W in config:
+        cg.add(var.set_rated_w(config[CONF_RATED_W]))
     cg.add(var.set_set_grad_w(config[CONF_SET_GRAD_W]))
     cg.add(var.set_csip_namespace(config[CONF_CSIP_NAMESPACE]))
     cg.add(var.set_poll_interval(config[CONF_POLL_INTERVAL]))

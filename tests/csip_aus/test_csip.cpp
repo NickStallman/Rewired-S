@@ -6,6 +6,7 @@
 
 #include "../test_harness.h"
 #include "csip_core.h"
+#include "csip_settings.h"
 
 using namespace esphome::csip_aus;
 
@@ -380,6 +381,76 @@ TEST(inverter_commands) {
   cmds = run(&c4, 5000, s5);
   CHECK_EQ(cmds.size(), 1u);
   CHECK(cmds[0].kind == CommandKind::SET_LIMIT && cmds[0].limit_tenths == 0);
+}
+
+TEST(runtime_settings) {
+  const std::string good =
+      "base_url=https://utility.example/api/v2/\r\n"
+      "rated_w=5000\r\n"
+      "enabled=0\r\n"
+      "lfdi=518c61748b9c454a99d44a5260f0e8996e5f89b7\r\n"
+      "poll_ms=60000\r\n"
+      "set_grad_w=250\r\n"
+      "device=1\r\n"
+      "csip_namespace=https://csipaus.org/ns/v1.3\r\n"
+      "---CERT---\r\n"
+      "-----BEGIN CERTIFICATE-----\r\n"
+      "AAAA\r\n"
+      "-----END CERTIFICATE-----\r\n"
+      "---KEY---\r\n"
+      "-----BEGIN PRIVATE KEY-----\r\n"
+      "BBBB\r\n"
+      "-----END PRIVATE KEY-----\r\n"
+      "---CA---\r\n";
+  RuntimeSettings s;
+  std::string why;
+  CHECK(parse_runtime_settings_body(good, &s, &why));
+  CHECK(s.base_url == "https://utility.example/api/v2");
+  CHECK(s.rated_w == 5000.0);
+  CHECK(!s.enabled);
+  CHECK(s.lfdi == "518C61748B9C454A99D44A5260F0E8996E5F89B7");
+  CHECK(s.poll_ms == 60000);
+  CHECK(s.set_grad_w == 250);
+  CHECK(s.device == 1);
+  CHECK(s.csip_namespace == "https://csipaus.org/ns/v1.3");
+  CHECK(s.client_cert.find("BEGIN CERTIFICATE") != std::string::npos);
+  CHECK(s.client_key.find("BEGIN PRIVATE KEY") != std::string::npos);
+  CHECK(s.ca_cert.empty());
+  CHECK(validate_runtime_settings(s, nullptr));
+
+  // Defaults: enabled, 30 s, setGradW 100, device 0, v1.2 namespace, optional CA.
+  const std::string minimal =
+      "base_url=https://utility.example/dcap\nrated_w=5000\n"
+      "---CERT---\n-----BEGIN CERTIFICATE-----\nA\n-----END CERTIFICATE-----\n"
+      "---KEY---\n-----BEGIN PRIVATE KEY-----\nB\n-----END PRIVATE KEY-----\n"
+      "---CA---\n-----BEGIN CERTIFICATE-----\nC\n-----END CERTIFICATE-----\n";
+  CHECK(parse_runtime_settings_body(minimal, &s, &why));
+  CHECK(s.base_url == "https://utility.example/dcap");
+  CHECK(s.enabled && s.poll_ms == 30000 && s.set_grad_w == 100 && s.device == 0);
+  CHECK(s.csip_namespace == "https://csipaus.org/ns");
+  CHECK(!s.ca_cert.empty());
+
+  // Missing or invalid pieces are refused with a reason.
+  CHECK(!parse_runtime_settings_body("", &s, &why) && !why.empty());
+  CHECK(!parse_runtime_settings_body("rated_w=5000\n---CERT---\nA\n---KEY---\nB\n", &s, &why));
+  CHECK(!parse_runtime_settings_body(
+             "base_url=http://x\nrated_w=5000\n---CERT---\n-----BEGIN CERTIFICATE-----\n"
+             "-----END CERTIFICATE-----\n---KEY---\n-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
+             &s, &why));
+  CHECK(!parse_runtime_settings_body(
+             "base_url=https://x\nrated_w=0\n---CERT---\n-----BEGIN CERTIFICATE-----\n"
+             "-----END CERTIFICATE-----\n---KEY---\n-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
+             &s, &why));
+  CHECK(!parse_runtime_settings_body(
+             "base_url=https://x\nrated_w=5000\nlfdi=1234\n---CERT---\n-----BEGIN CERTIFICATE-----\n"
+             "-----END CERTIFICATE-----\n---KEY---\n-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
+             &s, &why));
+  CHECK(!parse_runtime_settings_body(
+             "base_url=https://x\nrated_w=5000\n---CERT---\n-----BEGIN CERTIFICATE-----\n", &s, &why));
+  CHECK(!parse_runtime_settings_body(
+             "base_url=https://x\nrated_w=5000\nunknown=1\n---CERT---\n-----BEGIN CERTIFICATE-----\n"
+             "-----END CERTIFICATE-----\n---KEY---\n-----BEGIN PRIVATE KEY-----\n-----END PRIVATE KEY-----\n",
+             &s, &why));
 }
 
 TEST(xml_helpers) {

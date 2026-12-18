@@ -23,6 +23,7 @@
 #include "esphome/core/component.h"
 #include "esphome/core/defines.h"
 #include "csip_core.h"
+#include "csip_settings.h"
 
 #ifdef USE_TEXT_SENSOR
 #include "esphome/components/text_sensor/text_sensor.h"
@@ -61,6 +62,9 @@ class SungrowCsip : public Component {
   void set_set_grad_w(int v) { this->set_grad_w_ = v; }
   void set_csip_namespace(const char *ns) { this->csip_ns_ = ns != nullptr ? ns : ""; }
   void set_enabled(bool on) { this->enabled_ = on; }
+  /// Pre-built images: take base_url / certificates / rating from NVS (POST /api/csip_settings)
+  /// instead of YAML. Starts unconfigured and idle until settings are stored.
+  void set_runtime_settings(bool on) { this->runtime_settings_ = on; }
 #ifdef CSIP_AUS_BIND_CONTROL
   void set_control(sungrow_control::SungrowControl *c) { this->control_ = c; }
 #endif
@@ -71,18 +75,28 @@ class SungrowCsip : public Component {
 #endif
 
   // ---- status (web / diagnostics) ------------------------------------------------------------
-  /// "idle", "polling", "active", "error".
+  /// "unconfigured", "idle", "polling", "active", "error".
   const char *state() const { return this->state_; }
   const std::string &active_control() const { return this->active_control_; }
   const std::string &last_error() const { return this->last_error_; }
   uint32_t polls() const { return this->polls_; }
   bool enabled() const { return this->enabled_; }
+  bool runtime_settings() const { return this->runtime_settings_; }
+  /// GET /api/csip_settings: status without secrets.
+  std::string settings_json() const;
+  /// POST /api/csip_settings: parse, validate, store in NVS and apply on the next loop tick.
+  /// False (with `why`) when runtime settings are not compiled in or the body is invalid.
+  bool apply_settings_body(const std::string &body, std::string *why);
 
  protected:
   static void poll_task_(void *arg);
   void poll_once_();
   void apply_(const PollResult &r);
   void publish_();
+  bool configure_(const RuntimeSettings &s);
+  void apply_pending_();
+  bool save_runtime_(const RuntimeSettings &s, std::string *why);
+  bool load_runtime_(RuntimeSettings *s);
   std::string lfdi_from_cert_() const;
 
   std::string base_url_;
@@ -94,6 +108,11 @@ class SungrowCsip : public Component {
   int set_grad_w_{100};
   std::string csip_ns_{"https://csipaus.org/ns"};
   bool enabled_{true};
+  bool runtime_settings_{false};
+  bool configured_{false};
+  bool settings_pending_{false};
+  bool settings_from_runtime_{false};
+  RuntimeSettings pending_;
 
   // Worker task hand-off; result_ is written by the worker before poll_done_ is released.
   std::atomic<bool> poll_running_{false};

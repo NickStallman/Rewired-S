@@ -44,6 +44,9 @@
 #ifdef SUNGROW_WEB_BIND_CLOUD
 #include "../isolarcloud/isolarcloud.h"
 #endif
+#ifdef SUNGROW_WEB_BIND_CSIP
+#include "../csip_aus/sungrow_csip.h"
+#endif
 #ifdef SUNGROW_WEB_BIND_OTA
 #include "esphome/components/esphome/ota/ota_esphome.h"
 #endif
@@ -144,6 +147,10 @@ class SungrowWeb : public Component {
   void set_cloud(isolarcloud::IsolarcloudComponent *c) { this->cloud_ = c; }
   isolarcloud::IsolarcloudComponent *cloud() { return this->cloud_; }
 #endif
+#ifdef SUNGROW_WEB_BIND_CSIP
+  void set_csip(csip_aus::SungrowCsip *c) { this->csip_ = c; }
+  csip_aus::SungrowCsip *csip() { return this->csip_; }
+#endif
 
  protected:
   sungrow_modbus::SungrowModbus *modbus_{nullptr};
@@ -162,6 +169,9 @@ class SungrowWeb : public Component {
 #endif
 #ifdef SUNGROW_WEB_BIND_CLOUD
   isolarcloud::IsolarcloudComponent *cloud_{nullptr};
+#endif
+#ifdef SUNGROW_WEB_BIND_CSIP
+  csip_aus::SungrowCsip *csip_{nullptr};
 #endif
   std::mutex jobs_mutex_;
   std::deque<std::shared_ptr<WebJob>> jobs_;

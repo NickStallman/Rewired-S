@@ -15,6 +15,8 @@
 #if defined(USE_ESP32)
 #include <esp_http_client.h>
 #include <esp_system.h>
+#include <nvs.h>
+#include <nvs_flash.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <mbedtls/pk.h>
@@ -143,44 +145,319 @@ std::string ensure_newline(std::string s) {
   return s;
 }
 
+void json_str(std::string &o, const std::string &s) {
+  o += '"';
+  for (unsigned char c : s) {
+    if (c == '"' || c == '\\') {
+      o += '\\';
+      o += static_cast<char>(c);
+    } else if (c < 0x20) {
+      char b[8];
+      std::snprintf(b, sizeof(b), "\\u%04x", c);
+      o += b;
+    } else {
+      o += static_cast<char>(c);
+    }
+  }
+  o += '"';
+}
+
+std::string normalize_url(std::string url) {
+  url = trim(url);
+  while (!url.empty() && url.back() == '/')
+    url.pop_back();
+  const std::string tail = "/dcap";
+  if (url.size() > tail.size() && url.compare(url.size() - tail.size(), tail.size(), tail) == 0)
+    url.resize(url.size() - tail.size());
+  while (!url.empty() && url.back() == '/')
+    url.pop_back();
+  return url;
+}
+
+#if defined(USE_ESP32)
+bool nvs_get_string_value(nvs_handle_t h, const char *key, std::string *out) {
+  size_t len = 0;
+  if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len == 0)
+    return false;
+  std::string s(len, '\0');
+  if (nvs_get_str(h, key, s.data(), &len) != ESP_OK)
+    return false;
+  s.resize(len > 0 ? len - 1 : 0);
+  *out = std::move(s);
+  return true;
+}
+// PEM blocks are stored as a NUL-terminated blob (no 4000-byte string limit).
+bool nvs_get_blob_value(nvs_handle_t h, const char *key, std::string *out) {
+  size_t len = 0;
+  if (nvs_get_blob(h, key, nullptr, &len) != ESP_OK || len == 0)
+    return false;
+  std::string s(len, '\0');
+  if (nvs_get_blob(h, key, s.data(), &len) != ESP_OK)
+    return false;
+  s.resize(len);
+  while (!s.empty() && s.back() == '\0')
+    s.pop_back();
+  *out = std::move(s);
+  return true;
+}
+bool nvs_set_blob_value(nvs_handle_t h, const char *key, const std::string &value) {
+  return nvs_set_blob(h, key, value.c_str(), value.size() + 1) == ESP_OK;
+}
+#endif
+
 }  // namespace
 
-void SungrowCsip::setup() {
-  // The base URL is the server root (e.g. https://host/api/v2); a pasted ".../dcap" is accepted.
-  this->base_url_ = trim(this->base_url_);
-  while (!this->base_url_.empty() && this->base_url_.back() == '/')
-    this->base_url_.pop_back();
-  const std::string tail = "/dcap";
-  if (this->base_url_.size() > tail.size() &&
-      this->base_url_.compare(this->base_url_.size() - tail.size(), tail.size(), tail) == 0)
-    this->base_url_.resize(this->base_url_.size() - tail.size());
-  while (!this->base_url_.empty() && this->base_url_.back() == '/')
-    this->base_url_.pop_back();
-  this->client_cert_ = ensure_newline(trim(this->client_cert_));
-  this->client_key_ = ensure_newline(trim(this->client_key_));
-  this->ca_cert_ = ensure_newline(trim(this->ca_cert_));
+bool SungrowCsip::configure_(const RuntimeSettings &in) {
+  RuntimeSettings s = in;
+  s.base_url = normalize_url(s.base_url);
+  s.client_cert = ensure_newline(trim(s.client_cert));
+  s.client_key = ensure_newline(trim(s.client_key));
+  s.ca_cert = ensure_newline(trim(s.ca_cert));
+  s.lfdi = trim(s.lfdi);
+  for (auto &ch : s.lfdi)
+    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
+  s.csip_namespace = trim(s.csip_namespace);
+  if (s.csip_namespace.empty())
+    s.csip_namespace = "https://csipaus.org/ns";
+  if (s.poll_ms < 5000)
+    s.poll_ms = 5000;
+  if (s.poll_ms > 3600000)
+    s.poll_ms = 3600000;
+  if (s.rated_w < 0)
+    s.rated_w = 0;
+  this->base_url_ = s.base_url;
+  this->client_cert_ = s.client_cert;
+  this->client_key_ = s.client_key;
+  this->ca_cert_ = s.ca_cert;
+  this->lfdi_ = s.lfdi;
+  this->csip_ns_ = s.csip_namespace;
+  this->rated_w_ = s.rated_w;
+  this->poll_ms_ = s.poll_ms;
+  this->set_grad_w_ = s.set_grad_w;
+  this->device_ = s.device;
+  this->enabled_ = s.enabled;
   if (this->lfdi_.empty())
     this->lfdi_ = this->lfdi_from_cert_();
-  for (auto &ch : this->lfdi_)
-    ch = static_cast<char>(std::toupper(static_cast<unsigned char>(ch)));
-  if (this->poll_ms_ < 5000)
-    this->poll_ms_ = 5000;
-  if (this->lfdi_.empty())
-    ESP_LOGW(TAG, "no client certificate (or configured lfdi): using the server's first EndDevice");
-  ESP_LOGI(TAG, "CSIP-AUS client: server %s, LFDI %s, rated %d W, poll every %u s", this->base_url_.c_str(),
-           this->lfdi_.empty() ? "(server)" : this->lfdi_.c_str(), static_cast<int>(this->rated_w_),
-           static_cast<unsigned>(this->poll_ms_ / 1000));
+  this->configured_ = !this->base_url_.empty() && this->base_url_.rfind("https://", 0) == 0 &&
+                      !this->client_cert_.empty() && !this->client_key_.empty() && this->rated_w_ >= 1.0;
+  return this->configured_;
+}
+
+#if defined(USE_ESP32)
+bool SungrowCsip::load_runtime_(RuntimeSettings *s) {
+  nvs_handle_t h;
+  if (nvs_open("csip_aus", NVS_READONLY, &h) != ESP_OK)
+    return false;
+  RuntimeSettings r;
+  bool ok = nvs_get_string_value(h, "url", &r.base_url) && nvs_get_blob_value(h, "cert", &r.client_cert) &&
+            nvs_get_blob_value(h, "key", &r.client_key);
+  if (ok) {
+    (void) nvs_get_blob_value(h, "ca", &r.ca_cert);
+    (void) nvs_get_string_value(h, "lfdi", &r.lfdi);
+    (void) nvs_get_string_value(h, "ns", &r.csip_namespace);
+    uint32_t u = 0;
+    if (nvs_get_u32(h, "rated", &u) == ESP_OK)
+      r.rated_w = static_cast<double>(u);
+    else
+      ok = false;
+    if (nvs_get_u32(h, "poll", &u) == ESP_OK)
+      r.poll_ms = u;
+    if (nvs_get_u32(h, "grad", &u) == ESP_OK)
+      r.set_grad_w = static_cast<int>(u);
+    if (nvs_get_u32(h, "device", &u) == ESP_OK)
+      r.device = static_cast<uint8_t>(u);
+    uint8_t en = 1;
+    if (nvs_get_u8(h, "enabled", &en) == ESP_OK)
+      r.enabled = en != 0;
+  }
+  nvs_close(h);
+  if (!ok || !validate_runtime_settings(r, nullptr)) {
+    if (ok)
+      ESP_LOGW(TAG, "stored CSIP-AUS settings are invalid; ignoring them");
+    return false;
+  }
+  *s = r;
+  return true;
+}
+
+bool SungrowCsip::save_runtime_(const RuntimeSettings &s, std::string *why) {
+  nvs_handle_t h;
+  esp_err_t err = nvs_open("csip_aus", NVS_READWRITE, &h);
+  if (err != ESP_OK) {
+    if (why != nullptr)
+      *why = std::string("NVS open failed: ") + esp_err_to_name(err);
+    return false;
+  }
+  bool ok = nvs_set_str(h, "url", s.base_url.c_str()) == ESP_OK;
+  ok = ok && nvs_set_blob_value(h, "cert", s.client_cert);
+  ok = ok && nvs_set_blob_value(h, "key", s.client_key);
+  ok = ok && nvs_set_blob_value(h, "ca", s.ca_cert);
+  ok = ok && nvs_set_str(h, "lfdi", s.lfdi.c_str()) == ESP_OK;
+  ok = ok && nvs_set_str(h, "ns", s.csip_namespace.c_str()) == ESP_OK;
+  ok = ok && nvs_set_u32(h, "rated", static_cast<uint32_t>(std::lround(s.rated_w))) == ESP_OK;
+  ok = ok && nvs_set_u32(h, "poll", s.poll_ms) == ESP_OK;
+  ok = ok && nvs_set_u32(h, "grad", static_cast<uint32_t>(std::max(0, s.set_grad_w))) == ESP_OK;
+  ok = ok && nvs_set_u32(h, "device", s.device) == ESP_OK;
+  uint8_t en = s.enabled ? 1 : 0;
+  ok = ok && nvs_set_u8(h, "enabled", en) == ESP_OK;
+  if (ok)
+    err = nvs_commit(h);
+  else
+    err = ESP_FAIL;
+  nvs_close(h);
+  if (!ok) {
+    if (why != nullptr)
+      *why = std::string("NVS write failed: ") + esp_err_to_name(err);
+    return false;
+  }
+  return true;
+}
+#else
+bool SungrowCsip::load_runtime_(RuntimeSettings *) { return false; }
+bool SungrowCsip::save_runtime_(const RuntimeSettings &, std::string *why) {
+  if (why != nullptr)
+    *why = "runtime settings need ESP32 NVS";
+  return false;
+}
+#endif
+
+void SungrowCsip::setup() {
+  RuntimeSettings s;
+  s.base_url = this->base_url_;
+  s.client_cert = this->client_cert_;
+  s.client_key = this->client_key_;
+  s.ca_cert = this->ca_cert_;
+  s.lfdi = this->lfdi_;
+  s.csip_namespace = this->csip_ns_;
+  s.rated_w = this->rated_w_;
+  s.poll_ms = this->poll_ms_;
+  s.set_grad_w = this->set_grad_w_;
+  s.device = this->device_;
+  s.enabled = this->enabled_;
+  if (this->runtime_settings_) {
+    RuntimeSettings stored;
+    if (load_runtime_(&stored)) {
+      s = stored;
+      this->settings_from_runtime_ = true;
+    }
+  }
+  if (this->configure_(s)) {
+    this->state_ = "idle";
+    if (this->lfdi_.empty())
+      ESP_LOGW(TAG, "no LFDI derived from the client certificate (or configured lfdi): using the server's first EndDevice");
+    ESP_LOGI(TAG, "CSIP-AUS client: server %s, LFDI %s, rated %d W, poll every %u s", this->base_url_.c_str(),
+             this->lfdi_.empty() ? "(server)" : this->lfdi_.c_str(), static_cast<int>(this->rated_w_),
+             static_cast<unsigned>(this->poll_ms_ / 1000));
+  } else {
+    this->state_ = "unconfigured";
+    if (this->runtime_settings_) {
+      ESP_LOGI(TAG, "CSIP-AUS client not configured yet; POST base_url, rated_w and the client certificate/key to "
+                    "/api/csip_settings (tools/configure_csip.py)");
+    } else {
+      ESP_LOGW(TAG, "CSIP-AUS client has incomplete settings");
+    }
+  }
   this->publish_();
 }
 
 void SungrowCsip::dump_config() {
   ESP_LOGCONFIG(TAG, "CSIP-AUS client:");
-  ESP_LOGCONFIG(TAG, "  server: %s", this->base_url_.c_str());
+  ESP_LOGCONFIG(TAG, "  runtime settings: %s", this->runtime_settings_ ? "yes (POST /api/csip_settings)" : "no");
+  ESP_LOGCONFIG(TAG, "  server: %s", this->base_url_.empty() ? "(not configured)" : this->base_url_.c_str());
   ESP_LOGCONFIG(TAG, "  rated power: %d W", static_cast<int>(this->rated_w_));
   ESP_LOGCONFIG(TAG, "  inverter device: %u", static_cast<unsigned>(this->device_));
   ESP_LOGCONFIG(TAG, "  CSIP-AUS namespace: %s", this->csip_ns_.c_str());
   ESP_LOGCONFIG(TAG, "  poll interval: %u ms", static_cast<unsigned>(this->poll_ms_));
   ESP_LOGCONFIG(TAG, "  enabled: %s", this->enabled_ ? "yes" : "no");
+  ESP_LOGCONFIG(TAG, "  configured: %s", this->configured_ ? "yes" : "no");
+}
+
+std::string SungrowCsip::settings_json() const {
+  std::string j = "{\"available\":true,\"runtime_settings\":";
+  j += this->runtime_settings_ ? "true" : "false";
+  j += ",\"managed_by_yaml\":";
+  j += this->runtime_settings_ ? "false" : "true";
+  j += ",\"configured\":";
+  j += this->configured_ ? "true" : "false";
+  j += ",\"source\":\"";
+  if (!this->runtime_settings_)
+    j += "yaml";
+  else if (this->settings_pending_ || this->settings_from_runtime_)
+    j += "runtime";
+  else if (this->configured_)
+    j += "yaml";
+  else
+    j += "none";
+  j += "\",\"base_url\":";
+  json_str(j, this->base_url_);
+  j += ",\"rated_w\":";
+  j += std::to_string(static_cast<int>(std::lround(this->rated_w_)));
+  j += ",\"enabled\":";
+  j += this->enabled_ ? "true" : "false";
+  j += ",\"poll_ms\":";
+  j += std::to_string(this->poll_ms_);
+  j += ",\"set_grad_w\":";
+  j += std::to_string(this->set_grad_w_);
+  j += ",\"device\":";
+  j += std::to_string(static_cast<unsigned>(this->device_));
+  j += ",\"csip_namespace\":";
+  json_str(j, this->csip_ns_);
+  j += ",\"lfdi\":";
+  json_str(j, this->lfdi_);
+  j += ",\"has_cert\":";
+  j += this->client_cert_.empty() ? "false" : "true";
+  j += ",\"has_key\":";
+  j += this->client_key_.empty() ? "false" : "true";
+  j += ",\"has_ca\":";
+  j += this->ca_cert_.empty() ? "false" : "true";
+  j += ",\"state\":";
+  json_str(j, this->state_);
+  j += ",\"active_control\":";
+  json_str(j, this->active_control_);
+  j += ",\"last_error\":";
+  json_str(j, this->last_error_);
+  j += '}';
+  return j;
+}
+
+bool SungrowCsip::apply_settings_body(const std::string &body, std::string *why) {
+  if (!this->runtime_settings_) {
+    if (why != nullptr)
+      *why = "CSIP settings are compiled into the configuration (runtime_settings is off)";
+    return false;
+  }
+  RuntimeSettings s;
+  if (!parse_runtime_settings_body(body, &s, why))
+    return false;
+  if (!save_runtime_(s, why))
+    return false;
+  this->pending_ = s;
+  this->settings_pending_ = true;
+  return true;
+}
+
+void SungrowCsip::apply_pending_() {
+  const RuntimeSettings s = this->pending_;
+  this->settings_pending_ = false;
+  const bool ok = this->configure_(s);
+  this->settings_from_runtime_ = ok;
+  this->polled_once_ = false;
+  this->next_poll_ms_ = 0;
+  this->responses_ = ResponseState{};
+  this->der_discovered_ = false;
+  this->der_cap_put_ = false;
+  this->der_set_put_ = false;
+  this->der_cap_url_.clear();
+  this->der_set_url_.clear();
+  this->der_status_url_.clear();
+  this->status_sent_ = false;
+  this->result_ = PollResult{};
+  this->active_control_.clear();
+  this->last_error_.clear();
+  this->state_ = ok ? "idle" : "unconfigured";
+  ESP_LOGI(TAG, "CSIP-AUS settings applied: server %s, LFDI %s, rated %d W", this->base_url_.c_str(),
+           this->lfdi_.empty() ? "(server)" : this->lfdi_.c_str(), static_cast<int>(this->rated_w_));
+  this->publish_();
 }
 
 std::string SungrowCsip::lfdi_from_cert_() const {
@@ -423,29 +700,34 @@ void SungrowCsip::poll_once_() {
 }
 
 void SungrowCsip::loop() {
-  if (!this->enabled_ || this->base_url_.empty())
+  if (this->poll_done_.exchange(false, std::memory_order_acquire)) {
+    this->poll_running_.store(false, std::memory_order_relaxed);
+    if (!this->settings_pending_) {
+      const PollResult &r = this->result_;
+      if (r.ok) {
+        this->state_ = r.has_control ? "active" : "idle";
+        this->last_error_.clear();
+        this->active_control_ =
+            r.has_control ? (r.control.mrid.empty() || r.control.is_default ? "default" : r.control.mrid) : "";
+        this->apply_(r);
+        this->connected_.store(!this->applied_.stopped, std::memory_order_relaxed);
+      } else {
+        this->state_ = "error";
+        this->last_error_ = r.error;
+        ESP_LOGW(TAG, "poll failed: %s", r.error.c_str());
+      }
+      this->polls_++;
+      this->publish_();
+    }
+  }
+  if (this->settings_pending_ && !this->poll_running_.load(std::memory_order_relaxed))
+    this->apply_pending_();
+  if (!this->configured_ || !this->enabled_ || this->base_url_.empty())
     return;
 #ifdef USE_NETWORK
   if (!network::is_connected())
     return;
 #endif
-  if (this->poll_done_.exchange(false, std::memory_order_acquire)) {
-    this->poll_running_.store(false, std::memory_order_relaxed);
-    const PollResult &r = this->result_;
-    if (r.ok) {
-      this->state_ = r.has_control ? "active" : "idle";
-      this->last_error_.clear();
-      this->active_control_ = r.has_control ? (r.control.mrid.empty() || r.control.is_default ? "default" : r.control.mrid) : "";
-      this->apply_(r);
-      this->connected_.store(!this->applied_.stopped, std::memory_order_relaxed);
-    } else {
-      this->state_ = "error";
-      this->last_error_ = r.error;
-      ESP_LOGW(TAG, "poll failed: %s", r.error.c_str());
-    }
-    this->polls_++;
-    this->publish_();
-  }
   const uint32_t now = millis();
   if (!this->poll_running_.load(std::memory_order_relaxed) &&
       (!this->polled_once_ || static_cast<int32_t>(now - this->next_poll_ms_) >= 0)) {

@@ -32,6 +32,35 @@ CSIP-AUS connections. It runs on `network` and requires an inverter with a contr
 
 ## Configuration
 
+### Pre-built images (runtime settings)
+
+The pre-built images (`winet-s-prebuilt.yaml`, `winet-s2-prebuilt.yaml`) include the client with
+`common/csip_aus_provisioned.yaml`. Its server URL, rating and client certificate/key are stored
+in NVS, so the package can be installed before the utility credentials are at hand. Configure or
+update them from the computer that can reach the dongle with `tools/configure_csip.py`, which
+logs into the dongle's web UI (HTTP digest; default login `admin` / `rewired-s` until changed)
+and posts to `/api/csip_settings`:
+
+```sh
+python3 tools/configure_csip.py --host 192.0.2.50 --password '<web password>' \
+  --base-url https://utility.example/api/v2 --rated-w 5000 \
+  --cert device.pem --key device.key
+# optional: --ca ca.pem   --lfdi <40 hex>   --poll-seconds 30   --set-grad-w 100
+#           --device 0     --csip-namespace https://csipaus.org/ns/v1.3   --disable
+python3 tools/configure_csip.py --host 192.0.2.50 --password '<web password>' --status
+```
+
+The password can also come from `WINET_WEB_PASSWORD` or a prompt. The command stores the settings
+in NVS (namespace `csip_aus`), restarts the poll immediately and prints the status, including the
+**LFDI** to enroll with the utility. While unconfigured, **CSIP state** reads `unconfigured`. A
+30 s button reset erases these settings together with ESPHome's NVS namespace. The same endpoint
+takes a `text/plain` body in the format documented at the top of
+`components/csip_aus/csip_settings.h` (`key=value` lines, then `---CERT---`, `---KEY---`,
+`---CA---` blocks); `GET /api/csip_settings` returns the status without the certificate or key.
+There is no CSIP card on the web UI Settings page yet.
+
+### Compiled builds (YAML)
+
 Add the package to a site file and fill in its two substitutions, then put the PEM blocks in
 `secrets.yaml`:
 
@@ -82,6 +111,7 @@ set under `csip_aus:` in the site file (or by editing the package):
 | `set_grad_w` | `100` | `setGradW` in `DERSettings`, hundredths of a percent per second |
 | `csip_namespace` | `https://csipaus.org/ns` | XML namespace of the CSIP-AUS extensions in the uploaded documents (CSIP-AUS v1.3 servers use `https://csipaus.org/ns/v1.3`) |
 | `enabled` | `true` | Start polling after boot |
+| `runtime_settings` | `false` | Pre-built images: take the settings above from NVS / `/api/csip_settings` instead of YAML (`common/csip_aus_provisioned.yaml` sets it) |
 
 ## How it works
 
@@ -143,10 +173,13 @@ to `error` with the reason in **CSIP last error**.
 - **Clock and time.** The system clock follows the server's `/tm`; the control intervals are
   evaluated against it. Without a valid clock `select_control` can only apply the default
   control.
-- **Certificates in the image.** The client certificate and key are compiled into the firmware
-  from `secrets.yaml`, like every ESPHome secret; use a device certificate issued for this
-  installation and revoke/replace it if needed. Server hostname verification uses the configured
-  `ca_cert` or the ESP-IDF bundle.
+- **Certificates at rest.** In a compiled build the client certificate and key are compiled into
+  the firmware from `secrets.yaml`, like every ESPHome secret. In the pre-built images they are
+  stored in NVS in the clear (these dongles have no flash encryption); use a device certificate
+  issued for this installation, replace it with `tools/configure_csip.py` if needed, and use the
+  web login. Server hostname verification uses the configured `ca_cert` or the ESP-IDF bundle.
+- **Web UI.** Runtime CSIP settings are edited with `tools/configure_csip.py` / the JSON API, not
+  yet with a form on the Settings page.
 - **No stock compatibility.** The client is a fresh RFC/CSIP-AUS implementation (host tests for
   the XML resources, control selection, response plan and command mapping); it has not been
   tested against a live utility server. The utility may require an approved client or a
