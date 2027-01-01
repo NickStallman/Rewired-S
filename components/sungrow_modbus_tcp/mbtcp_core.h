@@ -195,7 +195,7 @@ uint64_t sentinel_bits(uint8_t type, uint8_t nreg);
 /// fallback: optional poll table searched for rows whose tcpslave signal was never stored.
 AssembleStats assemble_registers(const RegisterTable &table, uint8_t fn, uint16_t start, uint16_t count,
                                  Backend &backend, uint8_t device, WordOrder wo, uint8_t *out,
-                                 const RegisterTable *fallback = nullptr);
+                                 const RegisterTable *fallback = nullptr, bool hybrid_p3 = false);
 
 /// What the transport must do with a request.
 struct Decision {

@@ -5,6 +5,8 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+- Serve protocol-3 daily import, export and direct consumption on the hybrid Modbus-TCP map and refresh power-flow flags on the fast cycle.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

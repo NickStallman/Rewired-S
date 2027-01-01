@@ -53,7 +53,7 @@ const char *poll_tier_name(PollTier t) {
   {T, 4, 5520, 5579, PollTier::STATIC},                                                             \
   /* certification version + component version strings */                                         \
   {T, 4, 5800, 5967, PollTier::STATIC},                                                             \
-  /* AFCI self-test, fans, status words, 6051.. block (6099 power flow stays LIVE) */              \
+  /* AFCI self-test, fans, status words, 6051.. block (6099 handled separately) */              \
   {T, 4, 5968, 6098, PollTier::SLOW},                                                               \
   {T, 4, 6200, 6203, PollTier::SLOW},                                                               \
   {T, 4, 6303, 6501, PollTier::SLOW},                                                               \
@@ -74,6 +74,8 @@ const char *poll_tier_name(PollTier t) {
 static constexpr TierRange kTierRanges[] = {
     PRIVATE_MAP_RANGES(TableId::INV_PROTO2),
     PRIVATE_MAP_RANGES(TableId::INV_PROTO3),
+    // Keep the flow flags on the same cadence as the operating state.
+    {TableId::INV_PROTO3, 4, 6099, 6099, PollTier::FAST},
     // Public map, protocol 1/4 (SG string inverters).
     {TableId::INV_PROTO1_4, 4, 5003, 5038, PollTier::FAST},  // yields, MPPT 1..3, DC/AC power, phases, Hz, state
     {TableId::INV_PROTO1_4, 4, 5083, 5092, PollTier::FAST},  // meter power (total + phases), load power

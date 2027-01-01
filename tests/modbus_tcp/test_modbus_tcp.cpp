@@ -30,8 +30,9 @@ struct Fixture {
   dm::SignalStore store;
   StaticBackend be{&store};
   Options opt;
-  Fixture(const dm::RegisterTable *t = &T121(), uint8_t rtu = 1) {
+  Fixture(const dm::RegisterTable *t = &T121(), uint8_t rtu = 1, const dm::RegisterTable *poll = nullptr) {
     UnitTarget tgt;
+    tgt.poll_table = poll;
     tgt.device = 0;
     tgt.table = t;
     tgt.rtu_address = rtu;
@@ -718,6 +719,66 @@ TEST(write_gate_codes_and_other_fcs) {
   nb.add_unit(1, t0);
   std::vector<uint8_t> ok = {0, 9, 0, 0, 0, 6, 1, 0x06, 0x32, 0xF9, 0x00, 0x02};
   CHECK_EQ(run_gate(nb, ok, &r).exception, EX_GATEWAY_PATH);
+}
+
+TEST(p3_daily_energy_counters_project_to_legacy_tcp_registers) {
+  const auto *source = dm::find_table("inv_proto3");
+  const auto *target = dm::tcpslave_table_for_dev_type(35);
+  CHECK(source != nullptr);
+  CHECK(target != nullptr);
+  if (source == nullptr || target == nullptr)
+    return;
+
+  Fixture fx(target, 1, source);
+  // Synthetic protocol-3 raw values in 0.1 kWh units: import, export, direct use.
+  const uint16_t source_addr[] = {5613, 5609, 5617};
+  const uint16_t tcp_addr[] = {13036, 13045, 13017};
+  const uint64_t raw[] = {321, 654, 987};
+  for (size_t i = 0; i < 3; i++) {
+    const auto *src = row_at(*source, 4, source_addr[i]);
+    const auto *dst = row_at(*target, 4, tcp_addr[i]);
+    CHECK(src != nullptr);
+    CHECK(dst != nullptr);
+    if (src == nullptr || dst == nullptr)
+      continue;
+    CHECK_EQ(src->type, dm::TYPE_U32);
+    CHECK_EQ(src->nreg, 2);
+    CHECK_NEAR(src->scale, 0.1, 0.000001);
+    CHECK(dst->sigid != src->sigid);
+    CHECK_EQ(dst->type, dm::TYPE_U16);
+    CHECK_EQ(dst->nreg, 1);
+    // Untyped legacy destinations have no scale metadata. The wire unit is verified below.
+    CHECK(dst->scale == 0 || std::abs(dst->scale - 0.1) < 0.000001);
+    fx.store.set_scalar(0, src->sigid, src->type, src->scale, raw[i], 4);
+
+    std::vector<uint8_t> reply;
+    Decision d = fx.run(req(static_cast<uint16_t>(i + 1), 1, 4,
+                            static_cast<uint16_t>(tcp_addr[i] - 1), 1), &reply);
+    CHECK(d.kind == Decision::REPLY);
+    CHECK_EQ(d.exception, 0);
+    CHECK_EQ(reg(reply, 0), raw[i]);
+  }
+}
+
+TEST(p5_daily_energy_keeps_original_tcp_sources) {
+  const auto *target = dm::tcpslave_table_for_dev_type(35);
+  const auto *poll = dm::inverter_table_for_protocol(5);
+  CHECK(target && poll);
+  if (!target || !poll)
+    return;
+  Fixture fx(target, 1, poll);
+  for (const uint16_t address : {13036, 13045, 13017}) {
+    const auto *dst = row_at(*target, 4, address);
+    CHECK(dst != nullptr);
+    if (!dst)
+      continue;
+    fx.store.set_scalar(0, dst->sigid, dst->type, dst->scale, 456, 2);
+    std::vector<uint8_t> reply;
+    Decision d = fx.run(req(1, 1, 4, address - 1, 1), &reply);
+    CHECK(d.kind == Decision::REPLY);
+    CHECK_EQ(d.exception, 0);
+    CHECK_EQ(reg(reply, 0), 456);
+  }
 }
 
 int main() { return th::run_all(); }

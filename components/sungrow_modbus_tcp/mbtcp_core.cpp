@@ -203,7 +203,7 @@ void encode_row(const RegisterRow &row, const Signal *sig, WordOrder wo, uint8_t
 
 AssembleStats assemble_registers(const RegisterTable &table, uint8_t fn, uint16_t start, uint16_t count,
                                  Backend &backend, uint8_t device, WordOrder wo, uint8_t *out,
-                                 const RegisterTable *fallback) {
+                                 const RegisterTable *fallback, bool hybrid_p3) {
   AssembleStats st;
   std::memset(out, 0, 2u * count);
   if (count == 0)
@@ -231,7 +231,16 @@ AssembleStats assemble_registers(const RegisterTable &table, uint8_t fn, uint16_
       continue;
     }
     st.resolved++;
-    const Signal *sig = backend.get_signal(device, r->sigid);
+    // Protocol 3 supplies these daily counters as 32-bit values in tenths of a kWh.
+    uint16_t id = r->sigid;
+    if (hybrid_p3 && fn == 4) {
+      switch (r->regaddr) {
+        case 13036: id = 0x2505; break;
+        case 13045: id = 0x2503; break;
+        case 13017: id = 0x2507; break;
+      }
+    }
+    const Signal *sig = backend.get_signal(device, id);
     if (sig == nullptr && fallback != nullptr) {
       // Poll-table row at the same address and fn with a different sigid (opt-in).
       for (uint16_t i = 0; i < fallback->count; i++) {
@@ -408,7 +417,9 @@ Decision handle_frame(const Frame &f, Backend &backend, const Options &opt, uint
 
   uint8_t data[2 * MAX_READ_REGS];
   AssembleStats st = assemble_registers(*tgt.table, h.fc, start, count, backend, tgt.device, opt.word_order, data,
-                                        opt.poll_fallback ? tgt.poll_table : nullptr);
+                                        opt.poll_fallback ? tgt.poll_table : nullptr,
+                                        tgt.table == sungrow_datamodel::tcpslave_table_for_dev_type(35) &&
+                                            tgt.poll_table == sungrow_datamodel::inverter_table_for_protocol(3));
 
   if (h.fc == FC_READ_HOLDING && opt.passthrough && tgt.rtu_address != 0) {
     // Stock: any unresolved register -> live read of the whole range. A resolved row whose

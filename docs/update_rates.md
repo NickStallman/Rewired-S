@@ -62,7 +62,7 @@ Ranges of the private map (`inv_proto2` / `inv_proto3`):
 | 5448+72 | live | fault list, status words, function flags, DRM, limits, power-limit reason, AFCI count |
 | 5609+73, 13041+2 | live | import/export energies, battery V/I/T/SOC/SOH, BMS limits, PV/battery/AC energies, self-consumption |
 | 5719+81 | live | backup port, meter frequency/reactive/phase V/I |
-| 6099+1 | live | power-flow flags |
+| 6099+1 | live (fast on protocol 3) | power-flow flags |
 | 4950–5044, 5374–5447, 5520+60, 5800–5967, 7100–7815, 8801+120 | static | versions, ratings, serial, capability bitmap, version strings, per-cluster arrays |
 | 5968–6098, 6200–6203, 6303–6501, 6950, 7816–8215, 10451+8, 10752+5, fn 3 31225, 31452–31461 (settings) | slow | status words, fans, cloud-only source block, ground voltages, battery address list |
 

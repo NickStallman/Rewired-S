@@ -629,7 +629,7 @@ TEST(poll_plan_tiers) {
       slow.push_back({p.req.start, p.req.count});
   }
   using RS = std::pair<uint16_t, uint16_t>;
-  const std::vector<RS> want_fast = {RS(5214, 39), RS(5601, 8)};
+  const std::vector<RS> want_fast = {RS(5214, 39), RS(5601, 8), RS(6099, 1)};
   CHECK(fast == want_fast);
   // MPPT 1..4 is its own 5 s read; the battery block 5630..5634 is inside a 5 s read; the
   // string / MPPT 5..20 blocks around it are 30 s reads.
