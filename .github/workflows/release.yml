@@ -127,7 +127,7 @@ jobs:
         with:
           path: site
       - name: GitHub pre-release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           prerelease: true
           body_path: release/NOTES.md
