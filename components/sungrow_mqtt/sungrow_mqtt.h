@@ -39,6 +39,7 @@
 
 #include "discovery_meta.h"
 #include "mqtt_settings.h"
+#include "sbh_extra_discovery.h"
 
 #ifdef USE_BINARY_SENSOR
 #include "esphome/components/binary_sensor/binary_sensor.h"
@@ -116,6 +117,8 @@ class SungrowMqttComponent : public Component {
   void set_state_throttle(uint32_t ms) { this->state_throttle_ms_ = ms; }
   void set_settle_grace(uint32_t ms) { this->settle_grace_ms_ = ms; }
   void set_deadband_scale(float s) { this->deadband_scale_ = s; }
+  void set_sbh_extra_discovery(bool enabled) { this->sbh_extra_discovery_ = enabled; }
+  void set_sbh_extra_provider(SbhExtraProvider provider) { this->sbh_extra_provider_ = provider; }
 
   /// The broker session is up (set from the MQTT task; read from any task).
   bool is_connected() const { return this->connected_.load(); }
@@ -211,6 +214,7 @@ class SungrowMqttComponent : public Component {
   /// RETAINED state publish with per-(device,sigid) payload dedup; force bypasses the dedup.
   bool publish_state_payload_(uint32_t key, const std::string &topic, const std::string &payload, bool force);
   void set_availability_(DevicePub &d, bool online);
+  void publish_sbh_extra_(uint32_t now);
   void republish_all_(bool include_states);
   void enqueue_full_refresh_();            ///< queue every current state for a forced heartbeat re-publish
   void drain_refresh_();                   ///< drain that heartbeat queue, bounded per loop
@@ -228,7 +232,7 @@ class SungrowMqttComponent : public Component {
   std::string build_problem_state_json_(const DevicePub &d) const;
 
   // JSON builders (hand-built, small; avoids a heap-heavy JSON lib on the LAN path)
-  std::string build_config_json_(const DevicePub &d, const SensorMeta &m) const;
+  std::string build_config_json_(const DevicePub &d, const SensorMeta &m, uint8_t expire_after = 0) const;
   void append_device_block_(std::string &j, const DevicePub &d) const;  ///< shared HA device{} + availability
   static std::string build_state_json_(double value, const char *unit);
   static std::string build_state_json_str_(const std::string &value);
@@ -265,6 +269,9 @@ class SungrowMqttComponent : public Component {
   MqttSettings live_;   ///< what applies (resolve_mqtt_settings)
   MqttSettingsSource source_{MqttSettingsSource::NONE};
   bool runtime_settings_{false};
+  bool sbh_extra_discovery_{false};
+  SbhExtraProvider sbh_extra_provider_{nullptr};
+  SbhExtraCycle sbh_extra_cycle_;
   ESPPreferenceObject settings_pref_;
   std::string broker_;
   uint16_t port_{1883};

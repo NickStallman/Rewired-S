@@ -195,6 +195,7 @@ bool SungrowMqttComponent::apply_settings(const MqttSettings &s, std::string *wh
 }
 
 void SungrowMqttComponent::reset_publish_state_() {
+  this->sbh_extra_cycle_.reset();
   for (auto &d : this->pubs_) {
     d.discovery_done = false;
     d.configured.clear();
@@ -496,6 +497,7 @@ void SungrowMqttComponent::loop() {
     this->enqueue_full_refresh_();
   }
   this->drain_refresh_();
+  this->publish_sbh_extra_(now);
 
   // NO night retraction: a device that goes offline keeps all its retained discovery configs; only
   // its availability flips to "offline" (in sync_inventory_). We NEVER auto-delete a device that
@@ -818,7 +820,33 @@ void SungrowMqttComponent::drain_refresh_() {
   }
 }
 
+
+void SungrowMqttComponent::publish_sbh_extra_(uint32_t now) {
+  if (!this->sbh_extra_discovery_ || this->sbh_extra_provider_ == nullptr || !this->outbox_has_room_())
+    return;
+  for (const auto &d : this->pubs_) {
+    if (d.family != Family::BATTERY || d.address != 200 || !d.online ||
+        !d.discovery_done || d.device_slug.empty())
+      continue;
+    this->sbh_extra_cycle_.step(
+        now, this->sbh_extra_provider_,
+        [this, &d](const SbhExtraSignal &signal) {
+          const SensorMeta meta{signal.wire, signal.name, signal.slug, "", 1.0f,
+                                "", "", 0, 0.0f, false, nullptr, true};
+          return this->publish_(this->config_topic_(d.device_slug, signal.slug),
+                                this->build_config_json_(d, meta, SBH_EXTRA_EXPIRE_SECONDS), 1, true) >= 0;
+        },
+        [this, &d](const SbhExtraSignal &signal, uint32_t value) {
+          return this->outbox_has_room_() &&
+                 this->publish_(this->state_topic_(d.device_slug, signal.slug),
+                                "{\"value\":" + std::to_string(value) + "}", 1, false) >= 0;
+        });
+    return;
+  }
+}
+
 void SungrowMqttComponent::republish_all_(bool include_states) {
+  this->sbh_extra_cycle_.reset();
   // Broker reconnect / HA birth: re-publish ONLY the settled set. Each already-published device
   // keeps its final slug and clears `configured` so backfill re-sends each retained config (and a
   // current state) over the following loops, outbox-paced, overwriting in place with no retract.
@@ -929,7 +957,8 @@ void SungrowMqttComponent::drain_dirty_() {
 // JSON builders
 // ---------------------------------------------------------------------------------------------
 
-std::string SungrowMqttComponent::build_config_json_(const DevicePub &d, const SensorMeta &m) const {
+std::string SungrowMqttComponent::build_config_json_(const DevicePub &d, const SensorMeta &m,
+                                                      uint8_t expire_after) const {
   const std::string uid = slugify_alnum(d.device_slug + "_" + m.slug, true);
   // An enum read is presented as TEXT (its value is the decoded label), like a string signal.
   const bool text_like = m.is_string || m.enum_map != nullptr;
@@ -942,8 +971,10 @@ std::string SungrowMqttComponent::build_config_json_(const DevicePub &d, const S
   j += "\",";
   j += "\"state_topic\":\"" + this->state_topic_(d.device_slug, m.slug) + "\",";
   j += "\"unique_id\":\"" + uid + "\",";
-  if (m.diagnostic)  // group==static -> HA puts it under the device's Diagnostic section
+  if (m.diagnostic)
     j += "\"entity_category\":\"diagnostic\",";
+  if (expire_after != 0)
+    j += "\"expire_after\":" + std::to_string(expire_after) + ",";
 
   // value_template (mirror winet homeassistant.ts)
   if (text_like) {

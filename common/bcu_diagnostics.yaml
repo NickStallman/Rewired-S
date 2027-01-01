@@ -1,0 +1,177 @@
+# Optional additive package. Uses the existing RS485 master queue; no UART or
+# write path is declared here. All values remain exact raw U32 decimal strings.
+esphome:
+  includes:
+    - bcu_diagnostic.h
+
+globals:
+  - id: bcu_block_19800_last_ok
+    type: uint32_t
+    initial_value: '0'
+    restore_value: no
+  - id: bcu_block_19938_last_ok
+    type: uint32_t
+    initial_value: '0'
+    restore_value: no
+  - id: bcu_block_19800_valid
+    type: bool
+    initial_value: 'false'
+    restore_value: no
+  - id: bcu_block_19938_valid
+    type: bool
+    initial_value: 'false'
+    restore_value: no
+
+text_sensor:
+  - platform: template
+    name: "BCU 19804 raw U32"
+    id: bcu_19804_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19806 raw U32"
+    id: bcu_19806_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19808 raw U32"
+    id: bcu_19808_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19810 raw U32"
+    id: bcu_19810_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19812 raw U32"
+    id: bcu_19812_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19820 raw U32"
+    id: bcu_19820_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19822 raw U32"
+    id: bcu_19822_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19824 raw U32"
+    id: bcu_19824_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19826 raw U32"
+    id: bcu_19826_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19828 raw U32"
+    id: bcu_19828_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19938 raw U32"
+    id: bcu_19938_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19940 raw U32"
+    id: bcu_19940_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+  - platform: template
+    name: "BCU 19942 raw U32"
+    id: bcu_19942_raw_u32
+    entity_category: diagnostic
+    update_interval: never
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          constexpr uint32_t max_age_ms = 180000;
+          const uint32_t now = millis();
+          auto clear = [](auto *sensor) { sensor->publish_state("-"); };
+          if (id(bcu_block_19800_valid) &&
+              !rewired_s_bcu::is_fresh(now, id(bcu_block_19800_last_ok), max_age_ms)) {
+            id(bcu_block_19800_valid) = false;
+            clear(id(bcu_19804_raw_u32)); clear(id(bcu_19806_raw_u32));
+            clear(id(bcu_19808_raw_u32)); clear(id(bcu_19810_raw_u32));
+            clear(id(bcu_19812_raw_u32)); clear(id(bcu_19820_raw_u32));
+            clear(id(bcu_19822_raw_u32)); clear(id(bcu_19824_raw_u32));
+            clear(id(bcu_19826_raw_u32)); clear(id(bcu_19828_raw_u32));
+          }
+          if (id(bcu_block_19938_valid) &&
+              !rewired_s_bcu::is_fresh(now, id(bcu_block_19938_last_ok), max_age_ms)) {
+            id(bcu_block_19938_valid) = false;
+            clear(id(bcu_19938_raw_u32)); clear(id(bcu_19940_raw_u32));
+            clear(id(bcu_19942_raw_u32));
+          }
+  - interval: 60s
+    then:
+      - lambda: |-
+          auto publish = [](auto *sensor, const uint8_t *data, uint16_t nregs,
+                            size_t expected, size_t first_word) {
+            uint32_t value = 0;
+            if (!rewired_s_bcu::decode_raw_u32(data, nregs, expected, first_word, &value)) {
+              sensor->publish_state("-");
+              return false;
+            }
+            sensor->publish_state(std::to_string(value));
+            return true;
+          };
+          const bool queued_19800 = id(rs485_hub).master().read_registers(
+              200, 4, 19801, 30, [publish](bool ok, const uint8_t *data, uint16_t nregs) {
+                if (!ok) data = nullptr;
+                bool valid = ok && nregs == 30;
+                valid = publish(id(bcu_19804_raw_u32), data, nregs, 30, 4) && valid;
+                valid = publish(id(bcu_19806_raw_u32), data, nregs, 30, 6) && valid;
+                valid = publish(id(bcu_19808_raw_u32), data, nregs, 30, 8) && valid;
+                valid = publish(id(bcu_19810_raw_u32), data, nregs, 30, 10) && valid;
+                valid = publish(id(bcu_19812_raw_u32), data, nregs, 30, 12) && valid;
+                valid = publish(id(bcu_19820_raw_u32), data, nregs, 30, 20) && valid;
+                valid = publish(id(bcu_19822_raw_u32), data, nregs, 30, 22) && valid;
+                valid = publish(id(bcu_19824_raw_u32), data, nregs, 30, 24) && valid;
+                valid = publish(id(bcu_19826_raw_u32), data, nregs, 30, 26) && valid;
+                valid = publish(id(bcu_19828_raw_u32), data, nregs, 30, 28) && valid;
+                if (!valid) {
+                  id(bcu_19804_raw_u32).publish_state("-"); id(bcu_19806_raw_u32).publish_state("-");
+                  id(bcu_19808_raw_u32).publish_state("-"); id(bcu_19810_raw_u32).publish_state("-");
+                  id(bcu_19812_raw_u32).publish_state("-"); id(bcu_19820_raw_u32).publish_state("-");
+                  id(bcu_19822_raw_u32).publish_state("-"); id(bcu_19824_raw_u32).publish_state("-");
+                  id(bcu_19826_raw_u32).publish_state("-"); id(bcu_19828_raw_u32).publish_state("-");
+                }
+                id(bcu_block_19800_valid) = valid;
+                if (valid) id(bcu_block_19800_last_ok) = millis();
+              });
+          if (!queued_19800) {
+            id(bcu_block_19800_valid) = false;
+            id(bcu_19804_raw_u32).publish_state("-"); id(bcu_19806_raw_u32).publish_state("-");
+            id(bcu_19808_raw_u32).publish_state("-"); id(bcu_19810_raw_u32).publish_state("-");
+            id(bcu_19812_raw_u32).publish_state("-"); id(bcu_19820_raw_u32).publish_state("-");
+            id(bcu_19822_raw_u32).publish_state("-"); id(bcu_19824_raw_u32).publish_state("-");
+            id(bcu_19826_raw_u32).publish_state("-"); id(bcu_19828_raw_u32).publish_state("-");
+          }
+          const bool queued_19938 = id(rs485_hub).master().read_registers(
+              200, 4, 19939, 6, [publish](bool ok, const uint8_t *data, uint16_t nregs) {
+                if (!ok) data = nullptr;
+                bool valid = ok && nregs == 6;
+                valid = publish(id(bcu_19938_raw_u32), data, nregs, 6, 0) && valid;
+                valid = publish(id(bcu_19940_raw_u32), data, nregs, 6, 2) && valid;
+                valid = publish(id(bcu_19942_raw_u32), data, nregs, 6, 4) && valid;
+                if (!valid) {
+                  id(bcu_19938_raw_u32).publish_state("-"); id(bcu_19940_raw_u32).publish_state("-");
+                  id(bcu_19942_raw_u32).publish_state("-");
+                }
+                id(bcu_block_19938_valid) = valid;
+                if (valid) id(bcu_block_19938_last_ok) = millis();
+              });
+          if (!queued_19938) {
+            id(bcu_block_19938_valid) = false;
+            id(bcu_19938_raw_u32).publish_state("-"); id(bcu_19940_raw_u32).publish_state("-");
+            id(bcu_19942_raw_u32).publish_state("-");
+          }

@@ -1,0 +1,41 @@
+# Optional companion to bcu_diagnostics.yaml and mqtt_ha.yaml.
+sungrow_mqtt:
+  sbh_extra_discovery: true
+
+esphome:
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(ha_mqtt).set_sbh_extra_provider([](uint16_t wire, uint32_t &value) {
+            switch (wire) {
+              case 19804:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19804_raw_u32).state, value);
+              case 19806:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19806_raw_u32).state, value);
+              case 19808:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19808_raw_u32).state, value);
+              case 19810:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19810_raw_u32).state, value);
+              case 19812:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19812_raw_u32).state, value);
+              case 19820:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19820_raw_u32).state, value);
+              case 19822:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19822_raw_u32).state, value);
+              case 19824:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19824_raw_u32).state, value);
+              case 19826:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19826_raw_u32).state, value);
+              case 19828:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19828_raw_u32).state, value);
+              case 19938:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19938_raw_u32).state, value);
+              case 19940:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19940_raw_u32).state, value);
+              case 19942:
+                return esphome::sungrow_mqtt::parse_sbh_extra_value(id(bcu_19942_raw_u32).state, value);
+              default:
+                return false;
+            }
+          });

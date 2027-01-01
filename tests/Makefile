@@ -14,8 +14,13 @@ $(BUILD)/test_datamodel: test_datamodel.cpp test_harness.h $(SRCS) $(wildcard $(
 	@mkdir -p $(BUILD)
 	$(CXX) $(CXXFLAGS) -I$(COMP) -o $@ test_datamodel.cpp $(SRCS)
 
-run: $(BUILD)/test_datamodel
+$(BUILD)/test_sbh_mqtt: test_sbh_mqtt.cpp test_harness.h ../bcu_diagnostic.h ../components/sungrow_mqtt/sbh_extra_discovery.h
+	@mkdir -p $(BUILD)
+	$(CXX) $(CXXFLAGS) -o $@ $<
+
+run: $(BUILD)/test_datamodel $(BUILD)/test_sbh_mqtt
 	./$(BUILD)/test_datamodel
+	./$(BUILD)/test_sbh_mqtt
 	python3 test_gen_deterministic.py
 	python3 test_gen_overrides.py
 	python3 test_gen_installer_settings.py

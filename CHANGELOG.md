@@ -5,6 +5,9 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Optional raw SBH battery diagnostics in Home Assistant MQTT discovery and a compile-time setting for telemetry-only MQTT.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

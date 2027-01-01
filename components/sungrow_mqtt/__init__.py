@@ -63,6 +63,8 @@ CONF_SW_VERSION = "sw_version"
 CONF_STATE_THROTTLE = "state_throttle"
 CONF_SETTLE_GRACE = "settle_grace"
 CONF_DEADBAND_SCALE = "deadband_scale"
+CONF_SBH_EXTRA_DISCOVERY = "sbh_extra_discovery"
+CONF_CONTROL_COMMANDS = "control_commands"
 CONF_SUNGROW_DATAMODEL_ID = "sungrow_datamodel_id"
 CONF_SUNGROW_MODBUS_ID = "sungrow_modbus_id"
 CONF_SUNGROW_EXTFLASH_ID = "sungrow_extflash_id"
@@ -105,6 +107,9 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_SETTLE_GRACE, default="5s"): cv.positive_time_period_milliseconds,
             # Multiplies every signal's publish deadband (deadband.py); 0 publishes every change.
             cv.Optional(CONF_DEADBAND_SCALE, default=1.0): cv.float_range(min=0.0),
+            cv.Optional(CONF_SBH_EXTRA_DISCOVERY, default=False): cv.boolean,
+            # false: publish measurements only, never accept a write from the broker.
+            cv.Optional(CONF_CONTROL_COMMANDS, default=True): cv.boolean,
             # Siblings default to the single configured instance (resolved in to_code).
             cv.Optional(CONF_SUNGROW_DATAMODEL_ID): cv.use_id(SungrowDataModel),
             cv.Optional(CONF_SUNGROW_MODBUS_ID): cv.use_id(SungrowModbus),
@@ -171,6 +176,7 @@ async def to_code(config):
     cg.add(var.set_state_throttle(config[CONF_STATE_THROTTLE].total_milliseconds))
     cg.add(var.set_settle_grace(config[CONF_SETTLE_GRACE].total_milliseconds))
     cg.add(var.set_deadband_scale(config[CONF_DEADBAND_SCALE]))
+    cg.add(var.set_sbh_extra_discovery(config[CONF_SBH_EXTRA_DISCOVERY]))
 
     # Required siblings (data + inventory).
     dm_id = _sibling_id(config, CONF_SUNGROW_DATAMODEL_ID, "sungrow_datamodel")
@@ -187,7 +193,10 @@ async def to_code(config):
     if (ef_id := _sibling_id(config, CONF_SUNGROW_EXTFLASH_ID, "sungrow_extflash")) is not None:
         cg.add_define("SUNGROW_MQTT_BIND_EXTFLASH")
         cg.add(var.set_extflash(await cg.get_variable(ef_id)))
-    if (ctl_id := _sibling_id(config, CONF_SUNGROW_CONTROL_ID, "sungrow_control")) is not None:
+    if (
+        config[CONF_CONTROL_COMMANDS]
+        and (ctl_id := _sibling_id(config, CONF_SUNGROW_CONTROL_ID, "sungrow_control")) is not None
+    ):
         cg.add_define("SUNGROW_MQTT_BIND_CONTROL")
         cg.add(var.set_control(await cg.get_variable(ctl_id)))
 

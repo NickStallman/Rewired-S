@@ -66,6 +66,35 @@ refused write snaps back to the real value within a few seconds.
 Writes over MQTT land only while **Inverter writes enabled** is on, pass the same allow-list and
 ranges as every other path, and are rate-limited to one write per register per second.
 
+For MQTT telemetry only, add this setting at the top level of the device YAML. It disables
+both MQTT command handling and discovery of writable controls, regardless of the runtime write
+switch. The default is `true` for existing configurations. Older retained control discovery
+messages can still appear after upgrading. Remove them from the broker or Home Assistant if
+you no longer need the controls.
+
+```yaml
+sungrow_mqtt:
+  control_commands: false
+```
+
+### Raw SBH battery diagnostics
+
+For a compatible SBH battery at bus address 200, add these entries under the existing
+`packages:` section of the device YAML alongside `mqtt_ha` or `mqtt_ha_provisioned`.
+
+```yaml
+  sbh_reads: !include common/bcu_diagnostics.yaml
+  sbh_mqtt: !include common/sbh_extra_mqtt.yaml
+```
+
+The optional packages read two input-register blocks each minute with the existing RS485 queue.
+They publish 13 diagnostic entities under the discovered battery as raw unsigned 32-bit values
+without assigned units or interpretation. Discovery waits for valid data. Values stop refreshing
+on a failed read and expire in Home Assistant. The sensor names use zero-based wire addresses.
+The included packages use the standard `rs485_hub` and `ha_mqtt` component IDs.
+The register groups have been observed on an SBH system with an SH20T.
+Use this package only with compatible battery hardware.
+
 ## MQTT settings
 
 - Compiled images: `mqtt_broker`, `mqtt_username`, `mqtt_password` in `secrets.yaml`; port and
