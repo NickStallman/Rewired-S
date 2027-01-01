@@ -157,6 +157,12 @@ class StaticBackend : public Backend {
   std::vector<Entry> units_;
 };
 
+/// Table addresses first..last, inclusive.
+struct LiveRange {
+  uint16_t first;
+  uint16_t last;
+};
+
 struct Options {
   /// Multi-register value order on the wire. Low word first, as in the public Sungrow
   /// Modbus documentation and common client configurations (`swap: word`).
@@ -170,6 +176,9 @@ struct Options {
   /// same address + fn instead (e.g. tcpslave_dev35 13036/13045/13017/13001/5214/13010 vs
   /// inv_proto5). false = sentinel, as stock.
   bool poll_fallback{false};
+  /// fn 4 ranges (1-based table addresses) whose unresolved registers are read live from the
+  /// device, like fn 3. A request must lie inside one range. Empty = exception 2, as stock.
+  std::vector<LiveRange> live_input_ranges;
 };
 
 /// Result of register assembly.

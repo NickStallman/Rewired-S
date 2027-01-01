@@ -349,6 +349,47 @@ TEST(fn3_without_passthrough) {
   CHECK_EQ(nort.run(req(1, 1, 3, 13049, 2), &r).exception, EX_ILLEGAL_ADDRESS);
 }
 
+TEST(fn4_live_input_ranges) {
+  // 5741..5746 (wire 5740, meter voltages and currents) are not in the hybrid slave map.
+  const dm::RegisterTable &hybrid = *dm::tcpslave_table_for_dev_type(35);
+  Fixture fx(&hybrid);
+  std::vector<uint8_t> r;
+  Decision d = fx.run(req(1, 1, 4, 5740, 6), &r);  // default: exception 2, as stock
+  CHECK(d.kind == Decision::REPLY);
+  CHECK_EQ(d.exception, EX_ILLEGAL_ADDRESS);
+
+  fx.opt.live_input_ranges = {{5741, 5746}};
+  d = fx.run(req(2, 1, 4, 5740, 6), &r);
+  CHECK(d.kind == Decision::PASSTHROUGH);
+  CHECK_EQ(d.rtu_address, 1);
+  CHECK_EQ(d.fn, 4);
+  CHECK_EQ(d.start, 5741);
+  CHECK_EQ(d.count, 6);
+
+  // A request that leaves the range at either end is not read live.
+  for (const LiveRange &range : {LiveRange{5742, 5746}, LiveRange{5741, 5745}}) {
+    fx.opt.live_input_ranges = {range};
+    d = fx.run(req(3, 1, 4, 5740, 6), &r);
+    CHECK(d.kind == Decision::REPLY);
+    CHECK_EQ(d.exception, EX_ILLEGAL_ADDRESS);
+  }
+
+  // A stored value inside a range still comes from the store, and fn 3 keeps its own option.
+  fx.opt.live_input_ranges = {{1, 65535}};
+  fx.opt.passthrough = false;
+  const dm::RegisterRow *row = row_at(hybrid, 4, 5008);
+  CHECK(row != nullptr);
+  if (row != nullptr) {
+    fx.store.set_scalar(0, row->sigid, row->type, row->scale, 250, 2);
+    d = fx.run(req(4, 1, 4, 5007, 1), &r);
+    CHECK(d.kind == Decision::REPLY);
+    CHECK_EQ(d.exception, 0);
+  }
+  d = fx.run(req(5, 1, 3, 40000, 1), &r);
+  CHECK(d.kind == Decision::REPLY);
+  CHECK_EQ(d.exception, EX_ILLEGAL_ADDRESS);
+}
+
 TEST(passthrough_reply) {
   ReqHeader h{0x0102, 0, 1, 3};
   uint8_t data[] = {0x00, 0x02, 0xAB, 0xCD};

@@ -13,6 +13,8 @@ YAML (see common/modbus_tcp.yaml):
       unknown_unit: exception        # exception (0x0B) | ignore (stock: no reply)
       passthrough: true              # fn 3 with unmapped registers -> live RS485 read (stock)
       poll_fallback: false           # serve the poll-table sigid at the same address (non-stock)
+      live_input_ranges:             # optional: fn 4 table addresses read live when unmapped (non-stock)
+        - {first: 5741, last: 5746}
       allowed_ips: [192.0.2.10, 192.0.2.0/24]   # empty = everyone (stock whitelist)
       sungrow_control_id: sungrow_ctl   # optional: fn 6/16 writes gated by sungrow_control
                                         # (without it, writes answer exception 1)
@@ -67,6 +69,9 @@ CONF_WORD_ORDER = "word_order"
 CONF_UNKNOWN_UNIT = "unknown_unit"
 CONF_PASSTHROUGH = "passthrough"
 CONF_POLL_FALLBACK = "poll_fallback"
+CONF_LIVE_INPUT_RANGES = "live_input_ranges"
+CONF_FIRST = "first"
+CONF_LAST = "last"
 CONF_ALLOWED_IPS = "allowed_ips"
 CONF_WRITE_ALLOWED_IPS = "write_allowed_ips"
 CONF_SUNGROW_CONTROL_ID = "sungrow_control_id"
@@ -99,6 +104,18 @@ def _ip_rule(value):
     except ValueError as e:
         raise cv.Invalid(f"Invalid IPv4 address or network: {value}") from e
     return str(net)
+
+
+def _live_range(value):
+    value = cv.Schema(
+        {
+            cv.Required(CONF_FIRST): cv.int_range(min=1, max=65535),
+            cv.Required(CONF_LAST): cv.int_range(min=1, max=65535),
+        }
+    )(value)
+    if value[CONF_LAST] < value[CONF_FIRST]:
+        raise cv.Invalid("last must not be below first")
+    return value
 
 
 UNIT_SCHEMA = cv.Schema(
@@ -152,6 +169,7 @@ CONFIG_SCHEMA = cv.All(
             cv.Optional(CONF_UNKNOWN_UNIT, default="exception"): cv.one_of("exception", "ignore", lower=True),
             cv.Optional(CONF_PASSTHROUGH, default=True): cv.boolean,
             cv.Optional(CONF_POLL_FALLBACK, default=False): cv.boolean,
+            cv.Optional(CONF_LIVE_INPUT_RANGES, default=[]): cv.ensure_list(_live_range),
             cv.Optional(CONF_ALLOWED_IPS, default=[]): cv.ensure_list(_ip_rule),
             cv.Optional(CONF_SUNGROW_CONTROL_ID): cv.use_id(SungrowControl),
             cv.Optional(CONF_WRITE_ALLOWED_IPS, default=[]): cv.ensure_list(_ip_rule),
@@ -204,6 +222,8 @@ async def to_code(config):
     cg.add(var.set_unknown_unit_exception(config[CONF_UNKNOWN_UNIT] == "exception"))
     cg.add(var.set_passthrough(config[CONF_PASSTHROUGH]))
     cg.add(var.set_poll_fallback(config[CONF_POLL_FALLBACK]))
+    for r in config[CONF_LIVE_INPUT_RANGES]:
+        cg.add(var.add_live_input_range(r[CONF_FIRST], r[CONF_LAST]))
     for rule in config[CONF_ALLOWED_IPS]:
         net = ipaddress.IPv4Network(rule)
         cg.add(var.add_allowed_ip(int(net.network_address), int(net.netmask)))

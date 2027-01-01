@@ -5,6 +5,10 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `sungrow_modbus_tcp: live_input_ranges:` reads input registers (fn 4) that the slave map lacks
+  live from the inverter, for the listed table addresses. Empty by default: exception 2, as stock.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

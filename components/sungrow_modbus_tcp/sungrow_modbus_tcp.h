@@ -66,6 +66,7 @@ class SungrowModbusTcp : public Component, public Backend {
   void set_unknown_unit_exception(bool b) { this->opt_.unknown_unit_exception = b; }
   void set_passthrough(bool b) { this->opt_.passthrough = b; }
   void set_poll_fallback(bool b) { this->opt_.poll_fallback = b; }
+  void add_live_input_range(uint16_t first, uint16_t last) { this->opt_.live_input_ranges.push_back({first, last}); }
   void add_allowed_ip(uint32_t addr, uint32_t mask) { this->allow_.push_back({addr & mask, mask}); }
   /// Clients allowed to WRITE (fn 6/16); empty = every connected client.
   void add_write_allowed_ip(uint32_t addr, uint32_t mask) { this->write_allow_.push_back({addr & mask, mask}); }

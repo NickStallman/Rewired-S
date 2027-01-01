@@ -19,6 +19,8 @@ sungrow_modbus_tcp:
   unknown_unit: exception      # stock silently drops; `ignore` reproduces that
   passthrough: true
   poll_fallback: false         # true: serve poll-table sigids where the tcpslave sigid is not polled
+  # live_input_ranges:         # fn 4: read these table addresses live when the slave map lacks them
+  #   - {first: 5741, last: 5746}
   # allowed_ips:               # stock IP allow-list (empty = everyone)
   #   - 192.0.2.0/24
   # units:                     # explicit map, e.g. a hybrid on a fixed table:

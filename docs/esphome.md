@@ -143,6 +143,9 @@ documented in [board pins](board_pins.md); you should not need to change them.
 - **Modbus-TCP.** The **Modbus-TCP server** switch defaults to the inverter's country rule (on
   for Australia and a few others, off elsewhere) until you set it; `common/modbus_tcp.yaml` has
   `max_clients`, `allowed_ips` and `passthrough`; `write_allowed_ips` is in `common/control.yaml`.
+  A client that reads input registers the slave map lacks gets exception 2, as from the stock app.
+  `live_input_ranges` lists the table addresses to read live from the inverter instead; a request
+  must lie inside one range, and each one costs a transaction on the RS485 bus.
 - **MQTT or native entities.** Use `mqtt_ha` or `common/native_entities.yaml`, not both
   ([Home Assistant](home_assistant.md#why-mqtt-and-not-just-esphome-entities)).
 - **Network fallback.** `sungrow_board: network_fallback:` (`timeout`, `phy_failed_timeout`,

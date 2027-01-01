@@ -354,6 +354,13 @@ static Decision handle_write_(const Frame &f, const UnitTarget &tgt, Backend &ba
   return d;
 }
 
+static bool live_input(const Options &opt, uint16_t start, uint16_t count) {
+  for (const LiveRange &r : opt.live_input_ranges)
+    if (start >= r.first && static_cast<uint32_t>(start) + count - 1 <= r.last)
+      return true;
+  return false;
+}
+
 Decision handle_frame(const Frame &f, Backend &backend, const Options &opt, uint8_t *out, size_t *out_len) {
   *out_len = 0;
   const ReqHeader &h = f.hdr;
@@ -410,7 +417,8 @@ Decision handle_frame(const Frame &f, Backend &backend, const Options &opt, uint
   AssembleStats st = assemble_registers(*tgt.table, h.fc, start, count, backend, tgt.device, opt.word_order, data,
                                         opt.poll_fallback ? tgt.poll_table : nullptr);
 
-  if (h.fc == FC_READ_HOLDING && opt.passthrough && tgt.rtu_address != 0) {
+  const bool live = h.fc == FC_READ_HOLDING ? opt.passthrough : live_input(opt, start, count);
+  if (live && tgt.rtu_address != 0) {
     // Stock: any unresolved register -> live read of the whole range. A resolved row whose
     // signal we never stored (our poll plan may not cover it) is treated as unresolved too, so
     // the client gets real device data instead of a sentinel.
