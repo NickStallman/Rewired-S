@@ -10,6 +10,7 @@
 #include <esp_ota_ops.h>
 
 #include "esphome/core/application.h"
+#include "esphome/core/helpers.h"
 #include "esphome/core/log.h"
 
 namespace esphome {
@@ -77,9 +78,59 @@ void SungrowBoard::arm_boot_switch(bool on) {
     ESP_LOGW(TAG, "Boot switch ARMED: the next 'Boot other slot' rewrites otadata and reboots");
 }
 
+bool SungrowBoard::store_boot_retries_(uint32_t left) {
+  this->boot_retry_data_ = {BOOT_RETRY_MAGIC, left};
+  return this->boot_retry_pref_.save(&this->boot_retry_data_) && global_preferences->sync();
+}
+
+void SungrowBoard::boot_retry_setup_() {
+  this->boot_retry_pref_ = global_preferences->make_preference<BootRetryPref>(fnv1_hash("sungrow_board_boot_retry"), true);
+  if (!this->boot_retry_pref_.load(&this->boot_retry_data_) || this->boot_retry_data_.left == 0)
+    return;
+  const SlotInfo other = read_other_slot();
+  esp_ota_img_states_t state = ESP_OTA_IMG_UNDEFINED;
+  const esp_partition_t *target = esp_ota_get_next_update_partition(nullptr);
+  const bool aborted = other.valid_image && target != nullptr &&
+                       esp_ota_get_state_partition(target, &state) == ESP_OK && state == ESP_OTA_IMG_ABORTED;
+  this->boot_retries_ = boot_retries_due(this->boot_retry_data_, aborted, is_stock_version_string(other.version));
+  if (this->boot_retries_ == 0) {
+    this->store_boot_retries_(0);
+    return;
+  }
+  ESP_LOGW(TAG, "The stock app did not start in time, %" PRIu32 " retries left", this->boot_retries_);
+  this->set_timeout("boot_retry", BOOT_RETRY_DELAY_MS, [this]() {
+    // Count first: without a stored count the retries would not be bounded.
+    // boot_retries_ stays set until the restart, so that the web page keeps waiting.
+    if (!this->store_boot_retries_(this->boot_retries_ - 1)) {
+      ESP_LOGE(TAG, "Boot retry dropped: the count could not be stored");
+      this->boot_retries_ = 0;
+      return;
+    }
+    if (this->boot_other_slot_(true) != BootSwitchVerdict::OK) {
+      // No restart follows: a count left behind would switch after some later restart.
+      this->boot_retries_ = 0;
+      this->store_boot_retries_(0);
+    }
+  });
+}
+
 BootSwitchVerdict SungrowBoard::boot_other_slot(bool confirmed) {
+  // A refused request must never persist an automatic boot or cancel a pending one.
+  if (!confirmed && !this->boot_guard_.armed())
+    return BootSwitchVerdict::NOT_ARMED;
+  // A new request replaces a retry that still waits.
+  this->cancel_timeout("boot_retry");
+  this->boot_retries_ = 0;
+  const BootSwitchVerdict v = this->boot_other_slot_(confirmed, true);
+  if (v != BootSwitchVerdict::OK && this->boot_retry_data_.left != 0)
+    this->store_boot_retries_(0);
+  return v;
+}
+
+BootSwitchVerdict SungrowBoard::boot_other_slot_(bool confirmed, bool manual) {
   const bool armed = this->boot_guard_.take() || confirmed;
-  const BootSwitchVerdict pre = check_boot_switch(armed, read_other_slot());
+  const SlotInfo other = read_other_slot();
+  const BootSwitchVerdict pre = check_boot_switch(armed, other);
 #ifdef USE_SWITCH
   if (this->boot_switch_ != nullptr && this->boot_switch_->state)
     this->boot_switch_->publish_state(false);  // one shot, whatever the outcome
@@ -90,6 +141,10 @@ BootSwitchVerdict SungrowBoard::boot_other_slot(bool confirmed) {
   }
   const BootSwitchVerdict v = switch_boot_to_other_slot();
   if (v == BootSwitchVerdict::OK) {
+    // Only arm a fresh retry budget once the selector was updated. A reset
+    // before that must not turn a previous ABORTED slot into a new request.
+    if (manual && !this->store_boot_retries_(is_stock_version_string(other.version) ? BOOT_RETRIES : 0))
+      ESP_LOGW(TAG, "Could not persist the new boot retry count");
     ESP_LOGW(TAG, "Rebooting into the other slot in 3 s");
     this->set_timeout("boot_switch", 3000, []() { App.safe_reboot(); });
   }

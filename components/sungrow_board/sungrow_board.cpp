@@ -269,6 +269,7 @@ void SungrowBoard::setup() {
   this->load_cloud_version_();
   this->detect_other_slot_version_();
   this->resolve_cloud_version_();
+  this->boot_retry_setup_();
 #ifdef USE_SUNGROW_NET_FALLBACK
   this->net_fallback_setup_();
 #endif
@@ -374,7 +375,7 @@ void SungrowBoard::net_fallback_loop_(uint32_t now) {
   }
   ESP_LOGW(TAG, "No network after %" PRIu32 " s%s: booting the other slot", now / 1000,
            this->net_fallback_phy_failed_() ? " (Ethernet driver failed to start)" : "");
-  this->boot_other_slot(/*confirmed=*/true);
+  this->boot_other_slot_(/*confirmed=*/true);  // one attempt, without the retries of a manual switch
 }
 #endif
 

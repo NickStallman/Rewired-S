@@ -23,7 +23,14 @@ Stock firmware details: [flash layout](https://github.com/NickStallman/SG-Docs/b
 While the stock app is still in the other OTA slot, that is right after the first install and
 before any ESPHome OTA: open the web UI, **Settings → Boot slots → Boot other slot**, confirm.
 The firmware checks that the other slot holds a valid app image, points `otadata` at it and
-restarts. The stock app boots with everything as it was. The debug build has no web UI: turn on
+restarts. The stock app boots with everything as it was.
+
+On a WiNet-S2 the first boot of the stock app can fail and the bootloader may start
+Rewired-S again. The cause of the reset is still under investigation. The firmware repeats the switch by itself up to four times, 12 s after
+each such boot. Rewired-S stays in its slot throughout. If it is still running after about two
+minutes, start the switch again.
+
+The debug build has no web UI: turn on
 its **Allow boot switch to other slot** switch, then press **Boot other slot (stock app)**.
 
 ## 2. Put the stock app back with an ESPHome OTA

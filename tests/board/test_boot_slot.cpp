@@ -95,7 +95,21 @@ static void test_slots_json() {
   CHECK(contains(j, "\"version\":\"v?\""));
 }
 
+static void test_retries() {
+  const BootRetryPref p{BOOT_RETRY_MAGIC, 3};
+  CHECK(boot_retries_due(p, true, true) == 3);
+  CHECK(boot_retries_due(p, false, true) == 0);  // the stock app ran: back on purpose
+  CHECK(boot_retries_due(p, true, false) == 0);  // one of our own versions
+  CHECK(boot_retries_due({BOOT_RETRY_MAGIC, 0}, true, true) == 0);
+  CHECK(boot_retries_due({BOOT_RETRY_MAGIC, BOOT_RETRIES + 1}, true, true) == 0);
+  CHECK(boot_retries_due({0, 3}, true, true) == 0);
+  const SlotInfo run = slot("ota_1", 0x490000, true, "a", "b");
+  CHECK(!contains(boot_slots_json(run, run, false), "retries"));
+  CHECK(contains(boot_slots_json(run, run, false, "", 2), ",\"retries\":2}"));
+}
+
 int main() {
+  test_retries();
   test_guard_is_one_shot();
   test_verdicts();
   test_json_fallback();

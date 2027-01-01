@@ -102,7 +102,9 @@ class SungrowBoard : public Component {
   /// Switch the boot partition to the other slot and restart 3 s later. Refused unless armed
   /// (`confirmed` = the web UI's confirm dialog stands in for the switch) and the other slot holds
   /// a valid app image. Disarms on every call. Loop task only.
+  /// A switch to the stock app is retried after a rollback, see BootRetryPref.
   BootSwitchVerdict boot_other_slot(bool confirmed);
+  uint32_t boot_retries() const { return this->boot_retries_; }
 #ifdef USE_SWITCH
   void set_boot_switch(switch_::Switch *s) { this->boot_switch_ = s; }
 #endif
@@ -137,6 +139,12 @@ class SungrowBoard : public Component {
   CloudVersionPref version_pref_data_{};
   const char *version_floor_{""};
   BootSwitchGuard boot_guard_;
+  BootSwitchVerdict boot_other_slot_(bool confirmed, bool manual = false);
+  void boot_retry_setup_();
+  bool store_boot_retries_(uint32_t left);
+  ESPPreferenceObject boot_retry_pref_;
+  BootRetryPref boot_retry_data_{};
+  uint32_t boot_retries_{0};  ///< retries still to come after this boot
 #ifdef USE_SWITCH
   switch_::Switch *boot_switch_{nullptr};
 #endif

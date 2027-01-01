@@ -5,6 +5,10 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Boot other slot** repeats a switch to the stock app up to four times when the bootloader rolled
+  it back. This was observed on a WiNet-S2. The cause of the reset is still unknown.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

@@ -90,6 +90,25 @@ inline BootSwitchVerdict check_boot_switch(bool armed, const SlotInfo &other) {
   return BootSwitchVerdict::OK;
 }
 
+/// Automatic retries of a switch to the stock app. The external supervisor leaves the other app only
+/// a fixed time from the restart to its first kick. If that is missed, the bootloader marks the slot
+/// ABORTED and starts the previous one again. The stored count bounds the retries across boots.
+struct BootRetryPref {
+  uint32_t magic;
+  uint32_t left;
+};
+static constexpr uint32_t BOOT_RETRY_MAGIC = 0x31545242u;  // "BRT1"
+static constexpr uint32_t BOOT_RETRIES = 4;
+static constexpr uint32_t BOOT_RETRY_DELAY_MS = 12000;  ///< the web page sees the stick in between
+
+/// Retries still to make after this boot. 0 unless the other slot was rolled back: after a normal
+/// visit to the stock app its slot is valid, and a count left over from then must not switch again.
+inline uint32_t boot_retries_due(const BootRetryPref &p, bool other_aborted, bool other_stock) {
+  if (p.magic != BOOT_RETRY_MAGIC || p.left > BOOT_RETRIES || !other_aborted || !other_stock)
+    return 0;
+  return p.left;
+}
+
 namespace boot_slot_detail {
 inline void json_str(std::string &o, const char *s) {
   o += '"';
@@ -130,8 +149,9 @@ inline void slot_json(std::string &o, const SlotInfo &s) {
 
 /// GET /api/boot_slot: {"running":{..},"other":{..}|null,"armed":bool,"can_switch":bool[,"fallback":".."]}
 /// `fallback`: the network fallback's state line (net_fallback.h), omitted when nullptr or "".
+/// `retries`: automatic retries of the switch still to come, omitted when 0.
 inline std::string boot_slots_json(const SlotInfo &running, const SlotInfo &other, bool armed,
-                                   const char *fallback = nullptr) {
+                                   const char *fallback = nullptr, uint32_t retries = 0) {
   std::string j = "{\"running\":";
   boot_slot_detail::slot_json(j, running);
   j += ",\"other\":";
@@ -144,6 +164,8 @@ inline std::string boot_slots_json(const SlotInfo &running, const SlotInfo &othe
     j += ",\"fallback\":";
     boot_slot_detail::json_str(j, fallback);
   }
+  if (retries != 0)
+    j += ",\"retries\":" + std::to_string(retries);
   j += '}';
   return j;
 }
