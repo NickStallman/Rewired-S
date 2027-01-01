@@ -2,6 +2,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <thread>
 #include <cstring>
 #include <fstream>
 #include <iterator>
@@ -18,6 +21,7 @@
 #include "isolarcloud/inbound.h"
 #include "isolarcloud/json_compat.h"
 #include "isolarcloud/mqtt_point_table.h"
+#include "isolarcloud/mqtt_sender.h"
 #include "isolarcloud/publish_queue.h"
 #include "isolarcloud/rundata_format.h"
 #include "isolarcloud/scheduler.h"
@@ -898,6 +902,128 @@ static void test_devinfo_timing() {
 }
 
 // ---------------------------------------------------------------------------------------------
+static void test_mqtt_sender() {
+  const std::vector<uint8_t> p{'x'};
+  SendCommand c;
+  {  // Calls come out in order; the PUBACK maps back to the token.
+    MqttSender s;
+    CHECK(s.subscribe("cmd", true));
+    const int t = s.publish("a", p, 1, false);
+    CHECK(t > 0);
+    CHECK(s.subscribe("old", false));
+    CHECK(s.take(c) && c.kind == SendCommand::SUBSCRIBE && c.topic == "cmd");
+    CHECK(s.take(c) && c.kind == SendCommand::PUBLISH && c.token == t && c.payload == p && c.qos == 1);
+    s.sent(t, 41);
+    CHECK_EQ(s.matched({}), 0);
+    CHECK_EQ(s.matched({7, 40}), 0);
+    CHECK_EQ(s.matched({41}), t);
+    CHECK_EQ(s.matched({41}), 0);  // once
+    CHECK(s.take(c) && c.kind == SendCommand::UNSUBSCRIBE && c.topic == "old");
+    CHECK(!s.take(c));
+  }
+  {  // PUBACK seen before the packet id is known.
+    MqttSender s;
+    const int t = s.publish("a", p, 1, false);
+    CHECK(s.take(c));
+    CHECK_EQ(s.matched({9, 12}), 0);
+    s.sent(t, 12);
+    CHECK_EQ(s.matched({}), t);
+  }
+  {  // A resend replaces the attempt that still waits; the id of an older attempt does not count.
+    MqttSender s;
+    const int t1 = s.publish("a", p, 1, false);
+    const int t2 = s.publish("a", p, 1, false);
+    CHECK(t2 != t1);
+    CHECK(s.take(c) && c.token == t2);
+    CHECK(!s.take(c));
+    const int t3 = s.publish("a", p, 1, false);
+    s.sent(t2, 5);  // reported late
+    CHECK_EQ(s.matched({5}), 0);
+    CHECK(s.take(c) && c.token == t3);
+    s.sent(t3, 6);
+    CHECK_EQ(s.matched({5}), 0);
+    CHECK_EQ(s.matched({6}), t3);
+    const int t4 = s.publish("a", p, 1, false);
+    s.sent(t4, -1);  // refused: no ack, the queue's timeout retries
+    CHECK_EQ(s.matched({6}), 0);
+  }
+  {  // QoS 0 needs no ack; the store is bounded; closing drops what waits.
+    MqttSender s;
+    CHECK_EQ(s.publish("a", p, 0, false), 0);
+    for (size_t i = 1; i < MqttSender::MAX_COMMANDS; i++)
+      CHECK(s.subscribe("t", true));
+    CHECK(!s.subscribe("t", true));
+    CHECK_EQ(s.publish("a", p, 1, false), -1);
+    s.close();
+    CHECK(s.closed() && !s.take(c) && !s.subscribe("t", true));
+    CHECK_EQ(s.publish("a", p, 1, false), -1);
+  }
+  {  // With the queue, against a client that stalls: the loop side never waits and every chunk
+     // arrives once and in order.
+    struct Pub : MqttPublisher {
+      MqttSender s;
+      int publish(const std::string &t, const std::vector<uint8_t> &d, int qos, bool retain) override {
+        return this->s.publish(t, d, qos, retain);
+      }
+    } pub;
+    PublishQueue q(8, 60000, 2);
+    int ok = 0;
+    q.set_done_callback([&](const OutMessage &, bool good) { ok += good; });
+    std::mutex m;
+    std::vector<int> acks;
+    std::vector<std::string> got;
+    std::atomic<bool> stop{false};
+    std::thread task([&] {
+      SendCommand cmd;
+      int id = 0;
+      while (!stop) {
+        if (!pub.s.take(cmd)) {
+          std::this_thread::yield();
+          continue;
+        }
+        id++;
+        if (id == 3)
+          std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        {
+          std::lock_guard<std::mutex> l(m);
+          got.emplace_back(cmd.payload.begin(), cmd.payload.end());
+          acks.push_back(id);  // often before sent()
+        }
+        pub.s.sent(cmd.token, id);
+      }
+    });
+    std::vector<std::string> want;
+    for (int i = 0; i < 6; i++) {
+      CHECK(q.push(msg("m" + std::to_string(i), 4)));
+      for (int k = 1; k <= 4; k++)
+        want.push_back("m" + std::to_string(i) + "#" + std::to_string(k));
+    }
+    int64_t longest = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (!q.idle() && std::chrono::steady_clock::now() - start < std::chrono::seconds(10)) {
+      const auto a = std::chrono::steady_clock::now();
+      std::vector<int> now_acked;
+      {
+        std::lock_guard<std::mutex> l(m);
+        now_acked.swap(acks);
+      }
+      const int t = pub.s.matched(now_acked);
+      if (t > 0)
+        q.on_puback(t, 0);
+      q.tick(pub, 0);
+      longest = std::max<int64_t>(
+          longest, std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - a).count());
+      std::this_thread::yield();
+    }
+    stop = true;
+    task.join();
+    CHECK(q.idle());
+    CHECK_EQ(ok, 6);
+    CHECK(got == want);
+    CHECK(longest < 200);
+  }
+}
+
 static void test_server_switch() {
   CloudIdentity id;
   id.sn = SN;
@@ -1415,6 +1541,7 @@ int main(int argc, char **argv) {
   test_scheduler();
   test_devinfo_timing();
   test_publish_queue();
+  test_mqtt_sender();
   test_server_switch();
   test_inbound();
   test_commands();

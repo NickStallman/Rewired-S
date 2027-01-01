@@ -441,8 +441,11 @@ void IsolarcloudComponent::loop() {
     }
     this->process_inbound_(msg);
   }
-  for (int id : acks)
-    this->queue_.on_puback(id, now);
+  if (this->sender_ != nullptr) {
+    const int token = this->sender_->queue.matched(acks);
+    if (token > 0)
+      this->queue_.on_puback(token, now);
+  }
   // The portal's online flag follows beatdata: beat again when the reported device set changes (a
   // battery identified after the connect-time beat, a device going on/offline), not only every
   // 1800 s; at most every 30 s.
@@ -683,6 +686,20 @@ void IsolarcloudComponent::start_client_() {
     this->next_attempt_ms_ = millis() + this->backoff_.next();
     return;
   }
+  auto sender = std::make_shared<Sender>();
+  sender->client = this->client_;
+  sender->wake = xSemaphoreCreateBinary();
+  auto *arg = new std::shared_ptr<Sender>(sender);  // the task's own reference
+  if (sender->wake == nullptr ||
+      xTaskCreate(&IsolarcloudComponent::sender_task_, "cloud_mqtt_tx", 6144, arg, 5, nullptr) != pdPASS) {
+    delete arg;
+    esp_mqtt_client_destroy(this->client_);  // never started: returns at once
+    this->client_ = nullptr;
+    this->set_error_("no memory for the cloud sender");
+    this->next_attempt_ms_ = millis() + this->backoff_.next();
+    return;
+  }
+  this->sender_ = std::move(sender);
   esp_mqtt_client_register_event(this->client_, MQTT_EVENT_ANY, &IsolarcloudComponent::mqtt_event_handler_, this);
   this->active_client_.store(this->client_);
   this->connected_.store(false);
@@ -702,19 +719,17 @@ void IsolarcloudComponent::stop_client_(const char *why) {
   if (this->client_ == nullptr)
     return;
   ESP_LOGI(TAG, "Closing MQTT session: %s", why);
-  esp_mqtt_client_handle_t c = this->client_;
   this->client_ = nullptr;
   this->active_client_.store(nullptr);
   // esp_mqtt_client_destroy() waits for the esp-mqtt task to stop, which can take seconds while it
-  // is inside a TLS connect: do it on a short-lived task so the loop (and the task watchdog) never
-  // waits on it.
+  // is inside a TLS connect or a stalled write: the sender task does it, so the loop (and the task
+  // watchdog) never waits on it.
   // destroy_pending_ holds start_client_() off until it is done: two live clients would hold two
   // sets of TLS and MQTT buffers at once.
   destroy_pending_.fetch_add(1);
-  if (xTaskCreate(&IsolarcloudComponent::destroy_task_, "cloud_mqtt_del", 4096, c, 5, nullptr) != pdPASS) {
-    esp_mqtt_client_destroy(c);
-    destroy_pending_.fetch_sub(1);
-  }
+  this->sender_->queue.close();
+  xSemaphoreGive(this->sender_->wake);
+  this->sender_.reset();
   const bool was_up = this->session_up_;
   if (was_up)
     this->down_since_ms_ = millis();
@@ -745,10 +760,42 @@ void IsolarcloudComponent::on_shutdown() { this->stop_client_("shutdown"); }
 
 std::atomic<uint8_t> IsolarcloudComponent::destroy_pending_{0};
 
-void IsolarcloudComponent::destroy_task_(void *client) {
-  esp_mqtt_client_destroy(static_cast<esp_mqtt_client_handle_t>(client));
+void IsolarcloudComponent::sender_task_(void *arg) {
+  {
+    auto *ref = static_cast<std::shared_ptr<Sender> *>(arg);
+    std::shared_ptr<Sender> s = std::move(*ref);
+    delete ref;
+    while (!s->queue.closed()) {
+      xSemaphoreTake(s->wake, portMAX_DELAY);
+      SendCommand c;
+      while (s->queue.take(c)) {
+        int id;
+        if (c.kind == SendCommand::PUBLISH) {
+          // len 0 means "strlen(data)" to esp-mqtt: an empty payload must point at "".
+          const char *data = c.payload.empty() ? "" : reinterpret_cast<const char *>(c.payload.data());
+          id = esp_mqtt_client_enqueue(s->client, c.topic.c_str(), data, static_cast<int>(c.payload.size()), c.qos,
+                                       c.retain ? 1 : 0, true);
+          s->queue.sent(c.token, id);
+        } else if (c.kind == SendCommand::SUBSCRIBE) {
+          id = esp_mqtt_client_subscribe(s->client, c.topic.c_str(), 1);
+          if (id < 0)
+            ESP_LOGW(TAG, "subscribe failed: %s", c.topic.c_str());
+        } else {
+          esp_mqtt_client_unsubscribe(s->client, c.topic.c_str());
+        }
+      }
+    }
+    esp_mqtt_client_destroy(s->client);
+  }
   destroy_pending_.fetch_sub(1);
   vTaskDelete(nullptr);
+}
+
+bool IsolarcloudComponent::subscribe_(const std::string &topic, bool on) {
+  if (this->sender_ == nullptr || !this->sender_->queue.subscribe(topic, on))
+    return false;
+  xSemaphoreGive(this->sender_->wake);
+  return true;
 }
 
 void IsolarcloudComponent::mqtt_event_handler_(void *arg, esp_event_base_t /*base*/, int32_t /*event_id*/,
@@ -822,12 +869,12 @@ void IsolarcloudComponent::handle_event_(esp_mqtt_event_handle_t ev) {
 }
 
 int IsolarcloudComponent::publish(const std::string &topic, const std::vector<uint8_t> &payload, int qos, bool retain) {
-  if (this->client_ == nullptr)
+  if (this->sender_ == nullptr)
     return -1;
-  // len 0 means "strlen(data)" to esp-mqtt: an empty payload must point at "".
-  const char *data = payload.empty() ? "" : reinterpret_cast<const char *>(payload.data());
-  return esp_mqtt_client_enqueue(this->client_, topic.c_str(), data, static_cast<int>(payload.size()), qos,
-                                 retain ? 1 : 0, true);
+  const int token = this->sender_->queue.publish(topic, payload, qos, retain);
+  if (token >= 0)
+    xSemaphoreGive(this->sender_->wake);
+  return token;
 }
 
 void IsolarcloudComponent::on_connected_() {
@@ -837,7 +884,7 @@ void IsolarcloudComponent::on_connected_() {
   this->queue_.clear();
   // QoS 1, own-compress variants only, gated by the remote-control mask.
   for (const auto &t : this->topics_.subscriptions(this->identity_.remote_ctl_mask)) {
-    if (esp_mqtt_client_subscribe(this->client_, t.c_str(), 1) < 0) {
+    if (!this->subscribe_(t, true)) {
       ESP_LOGW(TAG, "subscribe failed: %s", t.c_str());
     } else {
       ESP_LOGV(TAG, "subscribed %s", t.c_str());
@@ -886,9 +933,9 @@ void IsolarcloudComponent::update_group_subscription_() {
   if (want == this->group_topic_)
     return;
   if (!this->group_topic_.empty())
-    esp_mqtt_client_unsubscribe(this->client_, this->group_topic_.c_str());
+    this->subscribe_(this->group_topic_, false);
   this->group_sub_ms_ = millis();
-  if (esp_mqtt_client_subscribe(this->client_, want.c_str(), 1) < 0) {
+  if (!this->subscribe_(want, true)) {
     ESP_LOGW(TAG, "subscribe failed: %s", want.c_str());
     this->group_topic_.clear();
     return;
@@ -1565,7 +1612,7 @@ void IsolarcloudComponent::handle_settime_(const InboundCommand &cmd) {
   // The broadcast topic is dropped after a time set, until the 4 h refresh or the next
   // (re)connect.
   if (this->client_ != nullptr && !this->group_topic_.empty() && this->group_topic_ != "-") {
-    esp_mqtt_client_unsubscribe(this->client_, this->group_topic_.c_str());
+    this->subscribe_(this->group_topic_, false);
     ESP_LOGD(TAG, "  unsubscribed %s until the 4 h refresh or a reconnect", this->group_topic_.c_str());
     this->group_topic_ = "-";  // not re-subscribed on a timezone change
   }

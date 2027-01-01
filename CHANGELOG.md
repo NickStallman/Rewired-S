@@ -5,6 +5,11 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- iSolarCloud: a stalled connection to the broker no longer blocks the main loop until the task
+  watchdog restarts the dongle. The esp-mqtt calls that can wait for the network run on their own
+  task.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

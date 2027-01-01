@@ -15,6 +15,8 @@
 #include <string>
 #include <vector>
 
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #include <mqtt_client.h>
 
 #include "esphome/core/automation.h"
@@ -52,6 +54,7 @@
 #include "envelope.h"
 #include "inbound.h"
 #include "interfaces.h"
+#include "mqtt_sender.h"
 #include "publish_queue.h"
 #include "rundata_format.h"
 #include "scheduler.h"
@@ -260,8 +263,20 @@ class IsolarcloudComponent : public Component, protected MqttPublisher {
   void stop_client_(const char *why);
   void on_connected_();
   void update_group_subscription_();
-  static void destroy_task_(void *client);
-  /// Clients handed to destroy_task_ that are not destroyed yet.
+  /// One per client: makes the esp-mqtt calls that can wait for the network, destroys the client
+  /// once the sender is closed, and ends.
+  struct Sender {
+    MqttSender queue;
+    esp_mqtt_client_handle_t client{nullptr};
+    SemaphoreHandle_t wake{nullptr};
+    ~Sender() {
+      if (this->wake != nullptr)
+        vSemaphoreDelete(this->wake);
+    }
+  };
+  static void sender_task_(void *arg);
+  bool subscribe_(const std::string &topic, bool on);
+  /// Clients of closed senders that are not destroyed yet.
   static std::atomic<uint8_t> destroy_pending_;
   static void mqtt_event_handler_(void *arg, esp_event_base_t base, int32_t event_id, void *event_data);
   void handle_event_(esp_mqtt_event_handle_t event);
@@ -375,6 +390,7 @@ class IsolarcloudComponent : public Component, protected MqttPublisher {
   bool restart_requested_{false};
 
   esp_mqtt_client_handle_t client_{nullptr};
+  std::shared_ptr<Sender> sender_;  ///< set exactly while client_ is
   /// The client whose events count (read on the esp-mqtt task): events of a client that is being
   /// destroyed in the background are ignored.
   std::string beat_sig_;          ///< device set of the last beat sent
