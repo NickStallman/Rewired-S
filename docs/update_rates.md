@@ -71,7 +71,7 @@ load power), `inv_proto5` 5003–5038 and 13000–13034.
 
 SBR stack (`battery`): fast 10740+6 (operation status, V, I, T, SOC, SOH); slow 5448+25 (fault
 list), 10628–10699 and 10709–10710 (status, flags, module SOC, balancing, cycles, stack online),
-10746+4 (lifetime energy), 10789+2 (contactor, faulted modules) and the cell block 10757+24
+10746+4 (lifetime energy), 10789+2 (contactor, faulted modules), 10811+10 (BMS masks) and the cell block 10757+24
 (`sbr_interval`, 30 s); static the identity, 10700–10708, module dates/serials and 19939+2 (a
 setting the inverter tunnels to the battery controller).
 

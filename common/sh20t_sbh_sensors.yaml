@@ -1,0 +1,40 @@
+# Opt in under packages with sbh_sensors: !include common/sh20t_sbh_sensors.yaml.
+# Assumes a three-module SBH at hub index 1. Check discovery order first.
+# Use the existing SignalStore only. Device numbers here are zero-based hub indices.
+sensor:
+  - {platform: sungrow_datamodel, device: 0, family: inverter, key: meter_grid_frequency, name: "Meter grid frequency", accuracy_decimals: 2}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: battery_soc, name: "BMS battery soc"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: battery_soh, name: "BMS battery soh"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: battery_temperature, name: "BMS battery temperature"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_temperature_min, name: "BMS module temperature min"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_temperature_max, name: "BMS module temperature max"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: battery_voltage, name: "BMS battery voltage"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: battery_current, name: "BMS battery current"}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: cell_voltage_min, name: "BMS cell voltage min", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: cell_voltage_max, name: "BMS cell voltage max", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: cell_voltage_spread, name: "BMS cell voltage spread", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_1_cell_voltage_min, name: "BMS module 1 cell voltage min", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_1_cell_voltage_max, name: "BMS module 1 cell voltage max", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_2_cell_voltage_min, name: "BMS module 2 cell voltage min", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_2_cell_voltage_max, name: "BMS module 2 cell voltage max", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_3_cell_voltage_min, name: "BMS module 3 cell voltage min", accuracy_decimals: 4}
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: module_3_cell_voltage_max, name: "BMS module 3 cell voltage max", accuracy_decimals: 4}
+  # Battery faults: list 5448..5472 of the battery (code and class), decoded by the datamodel.
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: active_fault_count, name: "BMS fault count"}
+
+text_sensor:
+  # "No active faults" or for example "732 fault, 933 alarm"
+  - {platform: sungrow_datamodel, device: 1, family: battery, key: active_fault_codes, name: "BMS fault codes"}
+  # 10790 is a bitmap, bit m-1 = module m (this battery has three modules)
+  - platform: sungrow_datamodel
+    device: 1
+    family: battery
+    key: fault_module_id
+    name: "BMS fault modules"
+    map: {0x0: "none", 0x1: "1", 0x2: "2", 0x3: "1, 2", 0x4: "3", 0x5: "1, 3", 0x6: "2, 3", 0x7: "1, 2, 3"}
+  - platform: sungrow_datamodel
+    device: 1
+    family: battery
+    key: dc_contactor_status
+    name: "BMS contactor"
+    map: {0x0: "open", 0x1: "fault", 0x2: "closed", 0x3: "fault"}

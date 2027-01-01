@@ -1,0 +1,8 @@
+# Example native sensors alongside the normal gateway services.
+substitutions:
+  name: sbh-example
+  friendly_name: SBH Example
+
+packages:
+  entry: !include ../../winet-s2.yaml
+  sbh_sensors: !include ../../common/sh20t_sbh_sensors.yaml

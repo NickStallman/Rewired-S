@@ -649,6 +649,47 @@ TEST(poll_plan_tiers) {
   CHECK(pb.size() >= 1 && pb[0].tier == PollTier::FAST && pb[0].req.start == 10740 && pb[0].req.count == 6);
 }
 
+TEST(battery_bms_fault_poll_cadence) {
+  constexpr uint16_t first = 10811;
+  constexpr uint16_t count = 10;
+  const auto *table = dm::find_table("battery");
+  size_t covering = 0;
+  for (const auto &read : build_poll_plan(*table)) {
+    if (read.req.fn != FN_READ_INPUT || read.req.start >= first + count ||
+        read.req.start + read.req.count <= first)
+      continue;
+    ++covering;
+    CHECK_EQ(read.tier, PollTier::SLOW);
+    CHECK_EQ(read.req.start, first);
+    CHECK_EQ(read.req.count, count);
+  }
+  CHECK_EQ(covering, 1u);
+
+  Rig r;
+  FakeSlave sbh;
+  sbh.addr = 200;
+  r.bus.slaves = {&sbh};  // Returns an unchanged zero for every BMS register.
+  DeviceConfig device;
+  device.index = 1;
+  device.address = sbh.addr;
+  device.table = table;
+  r.m.add_device(device);
+  r.run(100000);
+  dm::ReadRequest masks{};
+  masks.start = first;
+  masks.count = count;
+  masks.fn = FN_READ_INPUT;
+  const auto times = send_times(r.bus, masks);
+  CHECK(times.size() >= 3);
+  for (size_t i = 1; i < times.size(); ++i)
+    CHECK(times[i] - times[i - 1] < 90000u);
+  for (uint16_t id : {0x502C, 0x502D, 0x502E, 0x502F, 0x5030}) {
+    const auto *signal = r.store.get(1, id);
+    CHECK(signal && signal->valid && signal->bits() == 0 &&
+          !times.empty() && signal->updated_ms >= times.back());
+  }
+}
+
 /// Fake SH10RS-style inverter on the protocol-3 table: answers everything (unset = 0).
 static void add_p3(Rig &r, FakeSlave &inv) {
   inv.set(4, 5520, 0xFFFF);  // capability bitmap: everything supported

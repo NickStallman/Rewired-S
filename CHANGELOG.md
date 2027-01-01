@@ -5,6 +5,8 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+- Refresh the five battery fault masks on the slow poll cycle and add an optional native ESPHome sensor package for three-module SBH systems.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added
