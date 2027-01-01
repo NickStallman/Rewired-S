@@ -1,5 +1,6 @@
 import { api, sleep, type CaptureResult } from "../api.js";
-import { el, svg } from "../dom.js";
+import { el, setText, svg } from "../dom.js";
+import { locale } from "../i18n.js";
 import {
   channelInfo,
   decodeRecordFile,
@@ -50,7 +51,7 @@ function splitTime(t: string): { clock: string; date: string } {
   const m = /^(\d+)-(\d+)-(\d+) (\d\d:\d\d:\d\d)$/.exec(t);
   if (!m) return { clock: t, date: "" };
   const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  return { clock: m[4], date: d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }) };
+  return { clock: m[4], date: d.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" }) };
 }
 
 /** SVG path of samples [a, b) mapped to x 0..w and y by `y`. */
@@ -82,7 +83,8 @@ export class WaveView implements View {
   readonly id = "wave";
   readonly label = "Waveforms";
   readonly navHidden = true;
-  readonly navParent = "capture";
+  readonly navParent = "experts";
+  readonly harmless = true;
 
   private abort = new AbortController();
   private cache = new Map<number, GridWave[]>();
@@ -139,10 +141,10 @@ export class WaveView implements View {
         el("div", { class: "wv-empty" }, [
           el("p", { class: "wv-empty-title" }, ["No grid or fault recordings on the dongle"]),
           el("p", { class: "muted" }, [
-            "Record the grid waveform or export the fault recordings on the Captures page. Recordings stay on the " +
+            "Record the grid waveform or export the fault recordings on the Recordings page. Recordings stay on the " +
               "dongle until it restarts.",
           ]),
-          el("a", { class: "btn primary", href: "#/capture" }, ["Go to Captures"]),
+          el("a", { class: "btn primary", href: "#/capture" }, ["Go to Recordings"]),
         ]),
       );
       return;
@@ -298,7 +300,7 @@ export class WaveView implements View {
         el("span", { class: "wv-eyebrow" }, [
           fault ? `Fault record ${k + 1} of ${n} · slot ${wave.slot} · inverter clock` : `Slot ${wave.slot} of 10 · inverter clock`,
         ]),
-        el("h1", { class: "wv-clock" }, [t.clock, el("small", {}, [t.date])]),
+        el("p", { class: "wv-clock" }, [t.clock, el("small", {}, [t.date])]),
         el(
           "dl",
           { class: "wv-facts" },
@@ -513,7 +515,7 @@ export class WaveView implements View {
           dot.style.left = `${x}%`;
           dot.style.top = `${(1 - (v - lo) / (hi - lo)) * 100}%`;
         }
-        ui.values[k].textContent = c !== null ? fmt(ch.samples[c] * info.scale, info.unit) : "";
+        setText(ui.values[k], c !== null ? fmt(ch.samples[c] * info.scale, info.unit) : "");
       });
     }
     this.cursorText.replaceChildren(

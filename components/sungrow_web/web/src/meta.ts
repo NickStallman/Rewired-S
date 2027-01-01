@@ -6,6 +6,7 @@
 // /api/devices). The Installer catalogue helpers at the end label and format holding registers
 // per grid-code XML family.
 
+import { num } from "./i18n.js";
 import { INSTALLER_SETTINGS, type InstallerSetting } from "./installer_settings.gen.js";
 import { META, type MetaTuple, WRITE_META, type WriteDef } from "./meta.gen.js";
 import { rawToDisplay as settingDisplay } from "./setup_logic.js";
@@ -76,7 +77,7 @@ function formatValue(value: number | string | null, meta: SignalMeta | null): st
   if (typeof value === "string") return value;
   let v = value;
   if (meta) v *= meta.mult;
-  const text = formatNumber(v, meta?.precision ?? -1);
+  const text = num(formatNumber(v, meta?.precision ?? -1));
   const unit = meta?.unit ?? "";
   return unit ? `${text} ${unit}` : text;
 }
@@ -126,17 +127,6 @@ export function writeDefsForProfile(profile: string): WriteDef[] {
     .filter((d) => d.profile === profile);
 }
 
-/** Display value (unit-space) -> raw register value, clamped to the raw allow-list range. */
-export function displayToRaw(def: WriteDef, display: number): number {
-  const raw = Math.round(display / (def.scale || 1));
-  return Math.max(def.rawMin, Math.min(def.rawMax, raw));
-}
-
-/** Raw register value -> display value (unit-space). */
-export function rawToDisplay(def: WriteDef, raw: number): number {
-  return raw * (def.scale || 1);
-}
-
 // ---- Installer catalogue (grid-code XML family) -----------------------------------------------
 
 /** The Installer catalogue row of `family` at `address` (the low word for U32 rows). */
@@ -155,6 +145,6 @@ export function formatSettingRaw(s: InstallerSetting, raw: number): string {
     const o = s.options.find((x) => x.value === raw);
     if (o) return o.label;
   }
-  const t = formatNumber(settingDisplay(s, raw), s.accuracy);
+  const t = num(formatNumber(settingDisplay(s, raw), s.accuracy));
   return s.unit ? `${t} ${s.unit}` : t;
 }

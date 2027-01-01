@@ -12,11 +12,12 @@ import {
   type SetupPreview,
   type SetupProgress,
 } from "../api.js";
-import { el } from "../dom.js";
+import { el, setText } from "../dom.js";
 import { catalogueRow, deviceFamily, formatSettingRaw, registerLabel } from "../meta.js";
 import { diffItems, u32Join, type DiffRow } from "../setup_logic.js";
 import { SETUP_COUNTRIES, SETUP_OPTIONS } from "../setup_profiles.gen.js";
 import type { View } from "./types.js";
+import { confirmDialog } from "./ui.js";
 
 // Setup: apply a stock country / standard profile (the XML POWER_COMPANY options) the way the stock
 // dongle does. The server resolves the profile for this inverter (family, feature bits, the 5479
@@ -115,39 +116,13 @@ export function progressView(p: SetupProgress): HTMLElement {
   return box;
 }
 
-/** Modal confirmation. Resolves true when the user presses the confirm button. */
-export function confirmDialog(title: string, body: (Node | string)[], okLabel: string): Promise<boolean> {
-  return new Promise((resolve) => {
-    const dlg = el("dialog", { class: "confirm-dialog" }, []) as HTMLDialogElement;
-    const done = (v: boolean) => {
-      dlg.close();
-      dlg.remove();
-      resolve(v);
-    };
-    dlg.append(
-      el("h2", {}, [title]),
-      ...body,
-      el("div", { class: "dialog-actions" }, [
-        el("button", { class: "btn", type: "button", onClick: () => done(false) }, ["Cancel"]),
-        el("button", { class: "btn primary", type: "button", onClick: () => done(true) }, [okLabel]),
-      ]),
-    );
-    dlg.addEventListener("cancel", (e) => {
-      e.preventDefault();
-      done(false);
-    });
-    document.body.append(dlg);
-    dlg.showModal();
-  });
-}
-
 // ---- view -------------------------------------------------------------------------------------
 
 export class SetupView implements View {
   readonly id = "setup";
-  readonly label = "Setup";
+  readonly label = "Grid code setup";
   readonly navHidden = true;
-  readonly navParent = "devices";
+  readonly navParent = "experts";
 
   private abort = new AbortController();
   private wantIndex?: number;
@@ -179,12 +154,6 @@ export class SetupView implements View {
     this.busy = false;
     this.onlyChanged = false;
 
-    root.append(
-      el("div", { class: "view-head" }, [
-        el("a", { class: "backlink", href: "#/devices" }, ["← Devices"]),
-        el("h1", { class: "view-title" }, ["Grid-code setup"]),
-      ]),
-    );
     this.statusEl = el("p", { class: "muted" }, ["Looking for an inverter…"]);
     this.identityEl = el("div", { class: "settings-section", hidden: true }, []);
     this.pickerEl = el("div", { class: "settings-section", hidden: true }, []);
@@ -213,8 +182,8 @@ export class SetupView implements View {
     }
     const dev = this.device;
     if (!dev) {
-      this.statusEl.textContent =
-        this.wantIndex != null ? `Device ${this.wantIndex} is not an identified device.` : "No inverter found.";
+      setText(this.statusEl,
+        this.wantIndex != null ? `Device ${this.wantIndex} is not an identified device.` : "No inverter found.");
       return;
     }
     if (!isRealFamily(dev.xml_family)) {
@@ -345,17 +314,17 @@ export class SetupView implements View {
   private renderHint(): void {
     const opt = this.option;
     if (!opt) {
-      this.hintEl.textContent = "The preview reads every register the profile writes; nothing is written until you confirm.";
+      setText(this.hintEl, "The preview reads every register the profile writes; nothing is written until you confirm.");
       return;
     }
     if (opt.needreadtype) {
       const r = this.opts?.reg5479;
       const v = r === null || r === undefined ? "not read yet (read during the preview)" : String(r);
       const refs = opt.variants.map((x, i) => `variant ${i + 1}: 5479 ∈ {${x.ref5479.join(", ")}}, ${x.nregs} registers`);
-      this.hintEl.textContent = `PV/ES chosen from register 5479 = ${v}. ${refs.join("; ")}.`;
+      setText(this.hintEl, `PV/ES chosen from register 5479 = ${v}. ${refs.join("; ")}.`);
     } else {
       const n = opt.variants[0]?.nregs;
-      this.hintEl.textContent = `One profile${n ? `, ${n} registers` : ""}.`;
+      setText(this.hintEl, `One profile${n ? `, ${n} registers` : ""}.`);
     }
   }
 
@@ -536,24 +505,24 @@ export class SetupView implements View {
       const r = await api.setupApply(dev.index, opt.code, c.token);
       if (!r.ok) {
         box.className = "banner err";
-        status.textContent = `Rejected: ${verdictText(r)}`;
+        setText(status, `Rejected: ${verdictText(r)}`);
         if (r.verdict === "PREVIEW_REQUIRED") this.applyEl.append(this.repreviewButton());
         return;
       }
       const res = await waitForBatch(dev.index, this.abort.signal, (sp) => progress.replaceChildren(progressView(sp)), r.total);
       const failed = !res || res.busy || res.failed > 0;
-      status.textContent = !res
+      setText(status, !res
         ? "No progress reported by the dongle."
         : res.busy
           ? "Timed out waiting for the apply."
           : res.failed
             ? `Applied with ${res.failed} failed register(s).`
-            : `Applied ${res.ok} register(s) ✓`;
+            : `Applied ${res.ok} register(s) ✓`);
       box.className = failed ? "banner err" : "banner ok";
     } catch (err) {
       if (this.abort.signal.aborted) return;
       box.className = "banner err";
-      status.textContent = (err as Error).message;
+      setText(status, (err as Error).message);
       return;
     } finally {
       this.busy = false;
@@ -594,14 +563,14 @@ export class SetupView implements View {
     );
     if (!ok) return;
     btn.disabled = true;
-    result.textContent = "…";
+    setText(result, "…");
     try {
       const c = await api.confirm(dev.index, api.SETUP_START_CONFIRM_ADDR);
       const r = await api.setupStart(dev.index, c.token);
-      result.textContent = r.ok ? "Start queued ✓" : verdictText(r);
+      setText(result, r.ok ? "Start queued ✓" : verdictText(r));
       result.className = `ctrl-result ${r.ok ? "ok" : "err"}`;
     } catch (err) {
-      result.textContent = (err as Error).message;
+      setText(result, (err as Error).message);
       result.className = "ctrl-result err";
     } finally {
       btn.disabled = false;

@@ -27,6 +27,7 @@
 // Writes from this page are authorised by the web login (the Installer and Setup batches also by a
 // confirm token); the "Inverter writes enabled" switch gates Modbus-TCP, MQTT and the HA action.
 
+import type { BusTraceJson } from "./bus_log.js";
 import type { XmlFamilyName } from "./setup_profiles.gen.js";
 
 export interface LinkStats {
@@ -103,6 +104,7 @@ export function descriptorRegs(d: DescriptorJson | null | undefined): Descriptor
 }
 
 export interface SignalValue {
+  profile_name?: string;
   key: string; // sigid hex, "0x2080"
   value: number | string | null;
   valid: boolean;
@@ -378,10 +380,12 @@ export interface SlotJson {
   idf: string;
 }
 export interface BootSlotInfo {
+  app_version?: string; // our own version; the slot only names the ESPHome release
   running: SlotJson | null;
   other: SlotJson | null; // null: no other OTA slot
   armed: boolean; // the "Allow boot switch" switch is on
   can_switch: boolean; // the other slot holds a valid image
+  retries?: number; // automatic retries of a switch to the original still to come
   fallback?: string; // network fallback state (Ethernet images with common/ethernet_fallback.yaml)
 }
 
@@ -458,6 +462,10 @@ export const api = {
   BOOT_SLOT_CONFIRM_ADDR: 65531,
   bootSlot: (signal?: AbortSignal) => getJson<BootSlotInfo>("/api/boot_slot", signal),
   bootOtherSlot: (confirm: string) => postJson<WriteResult>(`/api/boot_slot?confirm=${tok(confirm)}`),
+
+  // Interface log: listens on the serial line while someone fetches it.
+  busTrace: (from: number, signal?: AbortSignal) => getJson<BusTraceJson>(`/api/bus_trace?from=${from}`, signal),
+  busTraceStart: () => postJson<WriteResult>("/api/bus_trace?run=1"),
 
   // Drive an ESPHome entity over web_server REST (switch toggle, button press, ...). web_server v3
   // matches by entity NAME, so `entity` is the name (which may contain spaces) and must be encoded.

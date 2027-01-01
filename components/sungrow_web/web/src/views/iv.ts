@@ -1,5 +1,6 @@
 import { api, sleep, type CaptureResult } from "../api.js";
-import { el, svg } from "../dom.js";
+import { el, setText, svg } from "../dom.js";
+import { locale } from "../i18n.js";
 import { niceTicks } from "../gridwave.js";
 import { decodeViAll, type IvInput, type IvScan } from "../ivcurve.js";
 import type { View } from "./types.js";
@@ -45,8 +46,8 @@ function when(r: CaptureResult): { clock: string; date: string } {
   if (!r.wall_start) return { clock: `#${r.id}`, date: "time unknown" };
   const d = new Date(r.wall_start * 1000);
   return {
-    clock: d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }),
-    date: d.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" }),
+    clock: d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }),
+    date: d.toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" }),
   };
 }
 
@@ -70,7 +71,8 @@ export class IvView implements View {
   readonly id = "iv";
   readonly label = "I-V curves";
   readonly navHidden = true;
-  readonly navParent = "capture";
+  readonly navParent = "experts";
+  readonly harmless = true;
 
   private abort = new AbortController();
   private cache = new Map<number, IvScan>();
@@ -123,8 +125,8 @@ export class IvView implements View {
       this.body.replaceChildren(
         el("div", { class: "wv-empty" }, [
           el("p", { class: "wv-empty-title" }, ["No I-V scans on the dongle"]),
-          el("p", { class: "muted" }, ["Run an I-V scan on the Captures page. Scans stay on the dongle until it restarts."]),
-          el("a", { class: "btn primary", href: "#/capture" }, ["Go to Captures"]),
+          el("p", { class: "muted" }, ["Run an I-V scan on the Recordings page. Scans stay on the dongle until it restarts."]),
+          el("a", { class: "btn primary", href: "#/capture" }, ["Go to Recordings"]),
         ]),
       );
       return;
@@ -219,7 +221,7 @@ export class IvView implements View {
     const head = el("header", { class: "wv-head" }, [
       el("div", { class: "wv-title" }, [
         el("span", { class: "wv-eyebrow" }, [`I-V scan · ${rec.inverter || "inverter"}`]),
-        el("h1", { class: "wv-clock" }, [t.clock, el("small", {}, [t.date])]),
+        el("p", { class: "wv-clock" }, [t.clock, el("small", {}, [t.date])]),
         el(
           "dl",
           { class: "wv-facts" },
@@ -296,13 +298,13 @@ export class IvView implements View {
     for (const tv of niceTicks(xr[0], xr[1], 6)) {
       grid.append(svg("line", { x1: sx(tv), x2: sx(tv), y1: 0, y2: PH, class: tv === 0 ? "zero" : "div" }));
       const lab = svg("text", { x: sx(tv), y: PH + 16, class: "iv-tick", "text-anchor": "middle" });
-      lab.textContent = String(+tv.toFixed(1));
+      setText(lab, String(+tv.toFixed(1)));
       g.append(lab);
     }
     for (const tv of niceTicks(yr[0], yr[1], 4)) {
       grid.append(svg("line", { x1: 0, x2: PW, y1: sy(tv), y2: sy(tv), class: tv === 0 ? "zero" : "tick" }));
       const lab = svg("text", { x: -6, y: sy(tv) + 4, class: "iv-tick", "text-anchor": "end" });
-      lab.textContent = String(+tv.toFixed(1));
+      setText(lab, String(+tv.toFixed(1)));
       g.append(lab);
     }
     g.append(svg("path", { class: `wv-trace ${slot}`, d: linePath(xs, ys, xr, yr, PW, PH) }));
@@ -314,7 +316,7 @@ export class IvView implements View {
       class: "iv-mark-label",
       "text-anchor": mx > PW * 0.7 ? "end" : "start",
     });
-    label.textContent = `MPP ${markLabel}`;
+    setText(label, `MPP ${markLabel}`);
     g.append(svg("circle", { class: "iv-mark", cx: mx, cy: my, r: 5 }), label);
     return el("figure", { class: "iv-plot" }, [el("figcaption", { class: "muted" }, [`${name} (${unit}) against voltage (V)`]), root]);
   }

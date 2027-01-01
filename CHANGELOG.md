@@ -5,6 +5,9 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Reorganise the web UI around energy flow, control, device readings, access and system settings, with English and German language options.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

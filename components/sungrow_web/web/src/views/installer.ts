@@ -8,7 +8,9 @@ import {
   verdictText,
   type DeviceInfo,
 } from "../api.js";
-import { el } from "../dom.js";
+import { el, setText } from "../dom.js";
+import { num, t } from "../i18n.js";
+import { confirmDialog } from "./ui.js";
 import { INSTALLER_SETTINGS, type InstallerSetting } from "../installer_settings.gen.js";
 import { deviceFamily, formatNumber, formatSettingRaw } from "../meta.js";
 import {
@@ -23,6 +25,7 @@ import {
   validateRange,
   type ClauseResult,
 } from "../setup_logic.js";
+import { groupRank, settingGroup } from "../setting_groups.js";
 import { FAMILY_DESCRIPTORS } from "../setup_profiles.gen.js";
 import { progressView, waitForBatch } from "./setup.js";
 import type { View } from "./types.js";
@@ -47,9 +50,9 @@ interface RowEls {
 
 export class InstallerView implements View {
   readonly id = "installer";
-  readonly label = "Installer";
-  readonly navHidden = true; // reached from the Devices tab, not a top-level tab
-  readonly navParent = "devices";
+  readonly label = "Protection settings";
+  readonly navHidden = true; // a tab of the expert area
+  readonly navParent = "experts";
 
   private abort = new AbortController();
   private device: DeviceInfo | null = null;
@@ -67,6 +70,7 @@ export class InstallerView implements View {
   private statusEl!: HTMLElement;
   private bannerEl!: HTMLElement;
   private busy = false;
+  private group = ""; // the group shown
 
   render(root: HTMLElement, param?: string): void {
     this.abort = new AbortController();
@@ -78,12 +82,6 @@ export class InstallerView implements View {
     this.rowEls = new Map();
     this.busy = false;
 
-    root.append(
-      el("div", { class: "view-head" }, [
-        el("a", { class: "backlink", href: "#/devices" }, ["← Devices"]),
-        el("h1", { class: "view-title" }, ["Installer settings"]),
-      ]),
-    );
     this.statusEl = el("p", { class: "muted" }, ["Looking for an inverter…"]);
     this.bannerEl = el("div", { class: "banner", hidden: true }, []);
     this.trayEl = el("div", { class: "installer-tray" }, []);
@@ -95,6 +93,11 @@ export class InstallerView implements View {
 
   destroy(): void {
     this.abort.abort();
+    this.pending = new Map();
+  }
+
+  unsaved(): boolean {
+    return this.pending.size > 0;
   }
 
   private async load(): Promise<void> {
@@ -109,8 +112,8 @@ export class InstallerView implements View {
     }
     const dev = this.device;
     if (!dev) {
-      this.statusEl.textContent =
-        this.wantIndex != null ? `Device ${this.wantIndex} is not an identified device.` : "No inverter found.";
+      setText(this.statusEl,
+        this.wantIndex != null ? `Device ${this.wantIndex} is not an identified device.` : "No inverter found.");
       return;
     }
     const name = dev.model || `device ${dev.index}`;
@@ -134,8 +137,8 @@ export class InstallerView implements View {
       ]),
     );
     this.bannerEl.replaceChildren(
-      "Expert settings. Changing grid-protection / power-regulation values on a live grid-tied inverter is a ",
-      "compliance and safety matter — only change what you understand. To apply a whole country/standard profile use ",
+      t("Expert settings. Changing grid-protection / power-regulation values on a live grid-tied inverter is a "),
+      t("compliance and safety matter — only change what you understand. To apply a whole country/standard profile use "),
       el("a", { href: `#/setup/${dev.index}` }, ["Setup"]),
       ".",
     );
@@ -183,7 +186,7 @@ export class InstallerView implements View {
       const cur = this.curRaw(s);
       const reason = this.reasonFor(s);
       const text = cur !== null ? formatSettingRaw(s, cur) : reason ? `— (${reason})` : "…";
-      if (cell.textContent !== text) cell.textContent = text;
+      setText(cell, text);
       cell.classList.toggle("muted", cur === null);
     }
   }
@@ -191,26 +194,35 @@ export class InstallerView implements View {
   // ---- grouping + rows --------------------------------------------------------------------------
 
   private renderGroups(): void {
-    // Group by category breadcrumb, preserving first-seen order.
     const groups = new Map<string, InstallerSetting[]>();
     for (const s of this.settings) {
-      const key = s.category.join(" › ");
+      const key = settingGroup(s.label, s.category);
       (groups.get(key) ?? groups.set(key, []).get(key)!).push(s);
     }
+    const names = [...groups.keys()].sort((a, b) => groupRank(a) - groupRank(b));
+    if (!groups.has(this.group)) this.group = names[0] ?? "";
     this.rowEls = new Map();
-    this.bodyEl.replaceChildren();
-    for (const [name, rows] of groups) {
+    const panels = new Map<string, HTMLElement>();
+    const buttons = new Map<string, HTMLElement>();
+    const show = (name: string) => {
+      this.group = name;
+      for (const [k, p] of panels) p.hidden = k !== name;
+      for (const [k, b] of buttons) b.setAttribute("aria-pressed", String(k === name));
+    };
+    for (const name of names) {
+      const rows = groups.get(name)!;
       const hasExpert = rows.some((r) => r.risk === "expert");
-      const allBasic = rows.every((r) => r.risk === "basic");
-      const details = el("details", allBasic ? { open: "" } : {}, [
-        el("summary", {}, [name, el("small", { class: "muted" }, [` (${rows.length})`]), hasExpert ? el("span", { class: "pill err" }, [" expert"]) : ""]),
-        hasExpert
-          ? el("p", { class: "banner err", style: "font-size:13px" }, ["Developer/expert parameters — incorrect values can damage the inverter."])
-          : "",
+      buttons.set(name, el("button", { class: "chip", type: "button", "data-free": true, onClick: () => show(name) }, [
+        el("span", {}, [name]), el("small", {}, [String(rows.length)]),
+      ]));
+      panels.set(name, el("section", { class: "panel" }, [
+        el("h2", {}, [name]),
+        ...(hasExpert ? [el("p", { class: "banner err" }, ["Developer/expert parameters — incorrect values can damage the inverter."])] : []),
         el("table", { class: "installer-table" }, [el("tbody", {}, rows.map((s) => this.row(s)))]),
-      ]);
-      this.bodyEl.append(details);
+      ]));
     }
+    this.bodyEl.replaceChildren(el("div", { class: "chips", role: "group", "aria-label": "Group" }, [...buttons.values()]), ...panels.values());
+    show(this.group);
     this.refreshValueCells();
   }
 
@@ -218,7 +230,7 @@ export class InstallerView implements View {
     if (s.options || (s.min === undefined && s.max === undefined)) return "";
     const lo = s.min !== undefined ? formatNumber(s.min, s.accuracy) : "…";
     const hi = s.max !== undefined ? formatNumber(s.max, s.accuracy) : "…";
-    return `${lo} – ${hi}${s.unit ? " " + s.unit : ""} (${RANGE_SOURCE_TEXT[s.rangeSource] ?? s.rangeSource})`;
+    return `${num(lo)} – ${num(hi)}${s.unit ? " " + s.unit : ""} (${t(RANGE_SOURCE_TEXT[s.rangeSource] ?? s.rangeSource)})`;
   }
 
   private row(s: InstallerSetting): HTMLElement {
@@ -230,7 +242,7 @@ export class InstallerView implements View {
       s.label,
       el("small", { class: "muted" }, [` @${s.address}${s.dtype === "U32" ? "/" + (s.address + 1) : ""}`]),
       ...(s.help ? [el("div", { class: "settings-desc muted" }, [s.help])] : []),
-      ...(hint ? [el("div", { class: "settings-desc muted" }, [`Range ${hint}`])] : []),
+      ...(hint ? [el("div", { class: "settings-desc muted" }, [`${t("Range")} ${hint}`])] : []),
       ...(s.regulation ? [el("div", { class: "settings-desc muted" }, [`Rule: ${this.ruleWords(s.regulation)}`])] : []),
     ]);
     return el("tr", {}, [nameCell, val, el("td", { class: "installer-edit" }, [this.editor(s), err])]);
@@ -303,19 +315,19 @@ export class InstallerView implements View {
     return clause
       .replace(/(<=|>=|<|>|=)/, (op: string) => ` ${OP_WORDS[op]} `)
       .replace(/\s*([+-])\s*@/g, " $1 @")
-      .replace(/@(\d+)/g, (_, a: string) => this.byAddr.get(Number(a))?.label ?? `register ${a}`);
+      .replace(/@(\d+)/g, (_, a: string) => t(this.byAddr.get(Number(a))?.label ?? `register ${a}`));
   }
 
   /** The two sides of a clause as values: formatted with the catalogue when a side is one register. */
   private clauseValues(c: ClauseResult): string {
     const sides = c.clause.split(/<=|>=|<|>|=/);
     const show = (expr: string, v: number | null): string => {
-      if (v === null) return "not read";
+      if (v === null) return t("not read");
       const m = /^\s*@(\d+)\s*$/.exec(expr);
       const s = m ? this.byAddr.get(Number(m[1])) : undefined;
       return s ? formatSettingRaw(s, s.dtype === "S16" ? v & 0xffff : v) : formatNumber(v, -1);
     };
-    return `${show(sides[0] ?? "", c.lhs)} vs ${show(sides[1] ?? "", c.rhs)}`;
+    return `${show(sides[0] ?? "", c.lhs)} / ${show(sides[1] ?? "", c.rhs)}`;
   }
 
   /** Range errors per pending setting, and the regulation clauses that fail (or cannot be checked). */
@@ -347,7 +359,7 @@ export class InstallerView implements View {
     const { range, rules } = this.validate();
     for (const [addr, els] of this.rowEls) {
       const msg = range.get(addr) ?? "";
-      if (els.err.textContent !== msg) els.err.textContent = msg;
+      setText(els.err, msg);
       els.err.hidden = msg === "";
     }
     if (this.pending.size === 0) {
@@ -362,18 +374,20 @@ export class InstallerView implements View {
       const bad = range.get(addr);
       items.push(
         el("div", { class: bad ? "tray-row err" : "tray-row" }, [
-          `${s.label}: `,
+          s.label,
+          ": ",
           el("span", { class: "muted" }, [cur === null ? "—" : formatSettingRaw(s, cur)]),
           " → ",
           el("strong", {}, [formatSettingRaw(s, to)]),
-          ...(bad ? [` — ${bad}`] : []),
+          ...(bad ? [" — ", bad] : []),
         ]),
       );
     }
     for (const c of rules) {
       items.push(
         el("div", { class: c.ok === false ? "tray-row err" : "tray-row warn" }, [
-          c.ok === false ? "Rule broken: " : "Rule not checked here (a value is not read; the dongle checks it): ",
+          c.ok === false ? "Rule broken:" : "Rule not checked here (a value is not read; the dongle checks it):",
+          " ",
           this.clauseWords(c.clause),
           el("span", { class: "muted" }, [` (${this.clauseValues(c)})`]),
         ]),
@@ -382,7 +396,7 @@ export class InstallerView implements View {
     const pairs = this.orderedPairs();
     const blocked = range.size > 0 || rules.some((c) => c.ok === false) || pairs.length === 0;
     items.push(
-      el("div", { class: "muted", style: "font-size:12px" }, [
+      el("div", { class: "muted" }, [
         `Writes ${pairs.length} register(s) in ${frameGroups(pairs).length} frame(s), country/standard registers first.`,
       ]),
     );
@@ -410,6 +424,25 @@ export class InstallerView implements View {
     const dev = this.device;
     const pairs = this.orderedPairs();
     if (!dev || pairs.length === 0 || this.busy) return;
+    const ok = await confirmDialog(
+      "Write these protection values?",
+      [
+        ...[...this.pending].flatMap(([addr, to]) => {
+          const s = this.byAddr.get(addr);
+          const cur = s ? this.curRaw(s) : null;
+          return s
+            ? [el("div", { class: "diff" }, [
+                el("span", {}, [s.label]),
+                el("span", {}, [cur === null ? "—" : formatSettingRaw(s, cur), " → ", el("strong", {}, [formatSettingRaw(s, to)])]),
+              ])]
+            : [];
+        }),
+        el("p", { class: "banner warn" }, ["These values protect the grid. Only the electrician may change them."]),
+      ],
+      "Write",
+      true,
+    );
+    if (!ok || this.busy || this.abort.signal.aborted) return;
     this.busy = true;
     const status = el("p", {}, [`Applying ${pairs.length} register(s)…`]);
     const progress = el("div", {}, []);
@@ -424,13 +457,13 @@ export class InstallerView implements View {
         return;
       }
       const p = await waitForBatch(dev.index, this.abort.signal, (sp) => progress.replaceChildren(progressView(sp)));
-      status.textContent = !p
+      setText(status, !p
         ? "No progress reported by the dongle."
         : p.busy
           ? "Timed out waiting for the apply."
           : p.failed
             ? `Applied with ${p.failed} failed register(s).`
-            : `Applied ${p.ok} register(s) ✓`;
+            : `Applied ${p.ok} register(s) ✓`);
       box.className = !p || p.busy || p.failed > 0 ? "banner err" : "banner ok";
     } catch (err) {
       if (this.abort.signal.aborted) return;

@@ -1,6 +1,7 @@
 import { api, sleep, type CaptureDevice, type CaptureKind, type CaptureResult, type CaptureStatus } from "../api.js";
-import { el } from "../dom.js";
-import { confirmDialog } from "./setup.js";
+import { el, setText } from "../dom.js";
+import { locale } from "../i18n.js";
+import { confirmDialog } from "./ui.js";
 import type { View } from "./types.js";
 
 // Diagnostic captures: start an I-V scan or a grid-waveform recording on the inverter, or export
@@ -24,7 +25,7 @@ const POLL_NOTE = "Polling pauses for the file transfer (a few seconds; longer f
 
 function when(r: CaptureResult): string {
   if (!r.wall_start) return "time unknown";
-  return new Date(r.wall_start * 1000).toLocaleString();
+  return new Date(r.wall_start * 1000).toLocaleString(locale());
 }
 
 function seconds(ms: number): string {
@@ -33,7 +34,9 @@ function seconds(ms: number): string {
 
 export class CaptureView implements View {
   readonly id = "capture";
-  readonly label = "Captures";
+  readonly label = "Recordings";
+  readonly navHidden = true;
+  readonly navParent = "experts";
   private abort = new AbortController();
   private statusEl!: HTMLElement;
   private actionsEl!: HTMLElement;
@@ -50,7 +53,6 @@ export class CaptureView implements View {
     this.actionsEl = el("div", {}, []);
     this.resultsEl = el("div", {}, []);
     root.append(
-      el("h1", { class: "view-title" }, ["Captures"]),
       el("p", { class: "muted" }, [
         "Ask the inverter for an I-V curve of its PV strings, a recording of the grid waveform or its stored " +
           "fault recordings, then view them here or download the raw file for analysis. Captures are kept until " +
@@ -230,15 +232,15 @@ export class CaptureView implements View {
     this.busy = true;
     this.startedOn = d.device;
     result.className = "ctrl-result muted";
-    result.textContent = "Starting…";
+    setText(result, "Starting…");
     try {
       const c = await api.confirm(d.device, api.CAPTURE_CONFIRM_ADDR);
       const r = await api.captureStart(d.device, kind, cycles, c.token);
       result.className = r.ok ? "ctrl-result ok" : "ctrl-result err";
-      result.textContent = r.ok ? "Started." : `Refused: ${r.message}`;
+      setText(result, r.ok ? "Started." : `Refused: ${r.message}`);
     } catch (err) {
       result.className = "ctrl-result err";
-      result.textContent = (err as Error).message;
+      setText(result, (err as Error).message);
     } finally {
       this.busy = false;
     }
