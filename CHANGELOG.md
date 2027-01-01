@@ -5,6 +5,8 @@ All notable changes to Rewired-S are recorded here. The format follows
 
 ## [Unreleased]
 
+- Fix scaled control read-backs so displayed values and unchanged writes retain the correct units.
+
 ## [0.9.2] - 2026-11-16
 
 ### Added

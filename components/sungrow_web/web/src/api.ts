@@ -104,7 +104,7 @@ export function descriptorRegs(d: DescriptorJson | null | undefined): Descriptor
 
 export interface SignalValue {
   key: string; // sigid hex, "0x2080"
-  value: number | string | null;
+  value: number | string | null; // Numeric values are already scaled by Signal::number().
   valid: boolean;
   updated_ms: number; // device uptime millis of last update
 }

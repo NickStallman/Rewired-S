@@ -21,7 +21,6 @@ import {
   formatSettingRaw,
   formatSignal,
   lookupMetaStrict,
-  rawToDisplay,
   writeDefsForProfile,
   type WriteDef,
 } from "../meta.js";
@@ -216,7 +215,7 @@ class SignalTable {
 // One writable register: a labelled control (select / number / enable-toggle) plus a Set button,
 // its live read-back value, and the last write verdict. The input value is only seeded once (and
 // re-seeded when not focused) so a live poll never clobbers what the user is typing.
-class ControlRow {
+export class ControlRow {
   readonly root: HTMLElement;
   private currentEl: HTMLElement;
   private input: HTMLSelectElement | HTMLInputElement;
@@ -296,7 +295,8 @@ class ControlRow {
       setText(this.currentEl, `now: ${label}`);
       if (!this.seeded) this.input.value = String(raw);
     } else {
-      const disp = rawToDisplay(this.def, raw);
+      // /api/signals already reports the scaled engineering value.
+      const disp = raw;
       setText(this.currentEl, `now: ${trimNum(disp)}${this.def.unit ? " " + this.def.unit : ""}`);
       if (!this.seeded && document.activeElement !== this.input) this.input.value = trimNum(disp);
     }
